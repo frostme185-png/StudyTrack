@@ -42,6 +42,9 @@ body[data-dash-theme="glass"] .side-mini{
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
 }
 body{font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;overflow:hidden;user-select:none}
+/* Form controls don't inherit the page font in Chromium — without this every
+   button, input and select rendered in Arial (date inputs in monospace). */
+button,input,select,textarea{font-family:inherit}
 body[data-dash-theme="glass"] .sidebar{background:color-mix(in srgb, var(--bg2) 55%, transparent)}
 
 /* Sidebar: navigation + an always-visible "today" summary, so progress is in

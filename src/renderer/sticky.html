@@ -14,6 +14,9 @@
   --text:#f0f0f0;--text2:#aaa;--text3:#666;--border:rgba(255,255,255,0.11);
 }}
 html,body{background:transparent;font-family:-apple-system,'Segoe UI',sans-serif;width:200px;height:258px;overflow:hidden;user-select:none}
+/* Form controls don't inherit the page font in Chromium — without this every
+   button, input and select rendered in Arial (date inputs in monospace). */
+button,input,select,textarea{font-family:inherit}
 /* Actual height is set inline by toggleBadgeStrip() (needs to match the OS
    window resize done in main.js's 'set-sticky-expanded' handler — STICKY_H_
    COMPACT/EXPANDED there must stay in sync with the 258/380 used here). */
