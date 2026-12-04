@@ -162,13 +162,12 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
 .lg-sw{width:9px;height:9px;border-radius:3px;flex-shrink:0}
 .t-warn{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text2);margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
 .t-warn .t-link{margin-left:auto;color:#E8A33D;font-weight:600}
-/* Insight carousel */
-.ins-body{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:var(--text2);min-height:60px}
-.ins-body .ic{width:28px;height:28px;border-radius:8px;background:var(--bg3);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.ins-body b{color:var(--text)}
-.pager{display:flex;gap:5px;margin-top:12px}
-.pager i{width:6px;height:6px;border-radius:3px;background:var(--bg3);cursor:pointer}
-.pager i.on{background:var(--text2);width:16px}
+/* Insights: all of them, one compact line each */
+.ins-list{display:flex;flex-direction:column}
+.ins-item{display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.45;color:var(--text2);padding:6px 0;border-top:1px solid var(--border)}
+.ins-item:first-child{border-top:none;padding-top:0}
+.ins-item .ic{width:18px;flex-shrink:0;text-align:center;font-size:12px}
+.ins-item b{color:var(--text)}
 .lvl-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .lvl-row .level-info{flex:1;min-width:180px;max-width:340px}
 #badgeGrid{margin:14px 0 0;grid-template-columns:repeat(10,minmax(0,1fr))}
@@ -453,7 +452,7 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
     </div>
 
     <div class="tile s3">
-      <div class="t-hd"><span id="ins-title">Insights</span><span class="r"><button class="t-link" onclick="stepInsight(-1)">‹ Prev</button><button class="t-link" onclick="stepInsight(1)">Next ›</button></span></div>
+      <div class="t-hd"><span id="ins-title">Insights</span></div>
       <div id="insightsBox"></div>
     </div>
 
@@ -1462,21 +1461,19 @@ function buildInsights(sessions) {
   }
 
   insightRows = rows
-  insightIdx = Math.min(insightIdx, Math.max(0, rows.length - 1))
   renderInsight()
 }
-// One insight at a time in the Overview tile; ‹ › and the dots page through.
-let insightRows = [], insightIdx = 0
+// Every insight at once, one compact line each — the tile is the summary,
+// paging through them hid all but the first.
+let insightRows = []
 function renderInsight() {
   const box = document.getElementById('insightsBox')
   const n = insightRows.length
-  document.getElementById('ins-title').textContent = n ? `Insight ${insightIdx + 1} of ${n}` : 'Insights'
-  if (!n) { box.innerHTML = '<span style="font-size:12px;color:var(--text3)">Not enough data to analyze yet.</span>'; return }
-  const r = insightRows[insightIdx]
-  box.innerHTML = `<div class="ins-body"><span class="ic">${r.ic}</span><div>${r.text}</div></div>
-    <div class="pager">${insightRows.map((_, i) => `<i class="${i === insightIdx ? 'on' : ''}" onclick="insightIdx=${i};renderInsight()"></i>`).join('')}</div>`
+  document.getElementById('ins-title').textContent = n ? `Insights · ${n}` : 'Insights'
+  box.innerHTML = n
+    ? `<div class="ins-list">${insightRows.map(r => `<div class="ins-item"><span class="ic">${r.ic}</span><span>${r.text}</span></div>`).join('')}</div>`
+    : '<span style="font-size:12px;color:var(--text3)">Not enough data to analyze yet.</span>'
 }
-function stepInsight(d) { if (!insightRows.length) return; insightIdx = (insightIdx + d + insightRows.length) % insightRows.length; renderInsight() }
 
 // ── Achievements (Level + Badges) ───────────────────────────────
 // Data + computation live in achievements.js (shared with sticky.html's
