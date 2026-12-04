@@ -1,0 +1,30 @@
+/* ── Typography tokens ────────────────────────────────────────────────
+   Shared by index.html and sticky.html (linked before their own <style>).
+   Every font size, weight and line height in both pages comes from here —
+   don't write a raw px size or weight, pick the nearest token. They used to
+   be 12 sizes (9–26px), 4 weights and 7 line heights picked per element.
+
+   Exceptions on purpose: emoji fallback icons sized to fit their box
+   (.level-icon / .badge-icon), the confetti emoji, and the debug panel's
+   monospace values. */
+:root{
+  --font:-apple-system,'Segoe UI',sans-serif;
+  --font-mono:Consolas,'Cascadia Mono',monospace;
+
+  --fs-xs:10px;    /* chart axes, chips, captions — the floor, nothing smaller */
+  --fs-sm:11px;    /* secondary text, section headers, sub-labels */
+  --fs-md:12px;    /* body text in lists, buttons, insights */
+  --fs-base:13px;  /* inputs, names, primary rows */
+  --fs-lg:16px;    /* page title, live status, widget clock */
+  --fs-xl:26px;    /* headline numbers */
+
+  --fw-normal:400;
+  --fw-semi:600;   /* names, headers, emphasis */
+  --fw-bold:700;   /* headline numbers, <b> inside sentences */
+
+  --lh-tight:1.2;  /* numbers and one-line labels */
+  --lh-body:1.45;  /* sentences that can wrap */
+}
+/* Form controls don't inherit the page font in Chromium — without this every
+   button, input and select rendered in Arial (date inputs in monospace). */
+button,input,select,textarea{font-family:inherit;font-size:var(--fs-md)}

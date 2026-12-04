@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
+<link rel="stylesheet" href="tokens.css"/>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -13,10 +14,7 @@
   --bg:rgba(28,28,30,0.96);--bg2:rgba(50,50,52,0.92);
   --text:#f0f0f0;--text2:#aaa;--text3:#666;--border:rgba(255,255,255,0.11);
 }}
-html,body{background:transparent;font-family:-apple-system,'Segoe UI',sans-serif;width:200px;height:258px;overflow:hidden;user-select:none}
-/* Form controls don't inherit the page font in Chromium — without this every
-   button, input and select rendered in Arial (date inputs in monospace). */
-button,input,select,textarea{font-family:inherit}
+html,body{background:transparent;font-family:var(--font);width:200px;height:258px;overflow:hidden;user-select:none}
 /* Actual height is set inline by toggleBadgeStrip() (needs to match the OS
    window resize done in main.js's 'set-sticky-expanded' handler — STICKY_H_
    COMPACT/EXPANDED there must stay in sync with the 258/380 used here). */
@@ -78,23 +76,23 @@ body[data-theme="mono"] .hd-dot.on{background:#eaeaea;box-shadow:0 0 0 2px rgba(
    and might forget to stop. */
 .hd-dot.manual{background:#C77DFF;box-shadow:0 0 0 2px rgba(199,125,255,.3);animation:dotPulse 1.6s ease-in-out infinite}
 @keyframes dotPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.5)}}
-.hd-title{font-size:11px;font-weight:600;color:var(--text2)}
+.hd-title{font-size:var(--fs-sm);font-weight:var(--fw-semi);color:var(--text2)}
 .hd-right{display:flex;align-items:center;gap:5px}
 .hd-badges-btn{
   width:16px;height:16px;border-radius:50%;border:none;
   background:var(--bg2);cursor:pointer;color:var(--text2);
-  font-size:9px;display:flex;align-items:center;justify-content:center;
+  font-size:var(--fs-xs);display:flex;align-items:center;justify-content:center;
   -webkit-app-region:no-drag;transition:opacity .15s;flex-shrink:0;
-  line-height:1;padding:0;
+  line-height:var(--lh-tight);padding:0;
 }
 .hd-badges-btn:hover{opacity:.75}
 .hd-badges-btn.open{background:var(--accent);color:#fff}
 .hd-close{
   width:16px;height:16px;border-radius:50%;border:none;
   background:rgba(226,75,74,0.15);cursor:pointer;color:#E24B4A;
-  font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  font-size:var(--fs-xs);font-weight:var(--fw-bold);display:flex;align-items:center;justify-content:center;
   -webkit-app-region:no-drag;transition:background .15s;flex-shrink:0;
-  line-height:1;
+  line-height:var(--lh-tight);
 }
 .hd-close:hover{background:rgba(226,75,74,0.35)}
 
@@ -106,15 +104,15 @@ body[data-theme="mono"] .hd-dot.on{background:#eaeaea;box-shadow:0 0 0 2px rgba(
 .ring-fill{fill:none;stroke:var(--accent);stroke-width:8;stroke-linecap:round;transition:stroke-dashoffset .4s,stroke .3s}
 .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .timer{
-  font-size:18px;font-weight:600;letter-spacing:-.02em;
-  color:var(--text);text-align:center;font-variant-numeric:tabular-nums;line-height:1;
+  font-size:var(--fs-lg);font-weight:var(--fw-semi);letter-spacing:-.02em;
+  color:var(--text);text-align:center;font-variant-numeric:tabular-nums;line-height:var(--lh-tight);
 }
-.ring-pct{font-size:10px;color:var(--text3);font-weight:600}
+.ring-pct{font-size:var(--fs-xs);color:var(--text3);font-weight:var(--fw-semi)}
 
 /* Current site label + mascot (#5: emoji reflects state — waiting/tracking/idle/goal hit) */
 .site-row{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:8px;min-height:16px}
-.mascot{font-size:12px;line-height:1;flex-shrink:0}
-.site-lbl{font-size:10px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.mascot{font-size:var(--fs-md);line-height:var(--lh-tight);flex-shrink:0}
+.site-lbl{font-size:var(--fs-xs);color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
 
 /* Level icon — always visible (unlike the badge strip below), reflects
    current all-time-hours tier from achievements.js. Custom SVG/PNG from
@@ -124,7 +122,7 @@ body[data-theme="mono"] .hd-dot.on{background:#eaeaea;box-shadow:0 0 0 2px rgba(
 
 /* Open btn */
 .open-btn{
-  width:100%;font-size:11px;font-weight:500;padding:5px;
+  width:100%;font-size:var(--fs-sm);font-weight:var(--fw-semi);padding:5px;
   border-radius:7px;border:1px solid var(--border);background:var(--bg2);
   cursor:pointer;color:var(--text);-webkit-app-region:no-drag;
 }
@@ -138,9 +136,9 @@ body[data-theme="mono"] .hd-dot.on{background:#eaeaea;box-shadow:0 0 0 2px rgba(
    with BADGES.length in achievements.js if that count ever changes. */
 .badge-strip{max-height:0;overflow:hidden;transition:max-height .22s ease}
 body.badges-open .badge-strip{max-height:96px;margin:8px 0 12px}
-.badge-strip-hd{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.badge-strip-hd{font-size:var(--fs-xs);font-weight:var(--fw-semi);color:var(--text3);margin-bottom:5px}
 .badge-strip-row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-.badge-chip{width:100%;aspect-ratio:1;border-radius:6px;background:var(--bg2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px}
+.badge-chip{width:100%;aspect-ratio:1;border-radius:6px;background:var(--bg2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:var(--fs-base)}
 .badge-chip.locked{opacity:.35;filter:grayscale(1)}
 .badge-chip img{width:100%;height:100%;object-fit:contain;border-radius:6px}
 
