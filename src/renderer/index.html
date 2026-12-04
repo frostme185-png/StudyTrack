@@ -193,6 +193,9 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 .add-row{display:flex;gap:8px;margin-bottom:14px;align-items:center}
 .add-row input{flex:1;font-size:13px;padding:7px 11px;border-radius:var(--radius);border:1px solid var(--border2);background:var(--bg2);color:var(--text);outline:none}
 .add-row input:focus{border-color:var(--accent)}
+.add-row input.date-in{flex:none;width:auto;color-scheme:dark}
+.hist-dur-in{width:80px;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid var(--accent);background:var(--bg);color:var(--text);outline:none}
+.sd-sub{font-size:10px;color:var(--text3);margin:-2px 0 4px 28px}
 .add-row input.color-pick{flex:none;width:26px;height:26px;padding:0;border:none;border-radius:50%;cursor:pointer;background:none;-webkit-appearance:none}
 .color-pick::-webkit-color-swatch-wrapper{padding:0;border-radius:50%}
 .color-pick::-webkit-color-swatch{border:1px solid var(--border2);border-radius:50%}
@@ -259,6 +262,7 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
   <div class="tab-bar">
     <button class="tab active" onclick="gotoView('dash',this)">Dashboard</button>
     <button class="tab" onclick="gotoView('sites',this)">Tracking</button>
+    <button class="tab" onclick="gotoView('history',this)">History</button>
     <button class="tab" onclick="gotoView('cfg',this)">Settings</button>
     <button class="tab" onclick="gotoView('account',this)">Account</button>
   </div>
@@ -405,6 +409,61 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
     <div class="sec-hd" style="margin-top:22px">Assign &amp; merge</div>
     <div class="s-sub" style="margin:-4px 0 10px">Everything with study history. Pick a subject for each; merge manual labels that are the same thing under different spellings.</div>
     <div class="site-cards" id="assignList"></div>
+  </div>
+
+  <!-- HISTORY: day log (edit/add sessions) + report over any date range -->
+  <div class="view" id="view-history">
+    <div class="theme-pills" id="histModePills" style="margin-bottom:14px">
+      <button class="theme-pill sel" data-mode="log" onclick="setHistMode('log')">Day log</button>
+      <button class="theme-pill" data-mode="report" onclick="setHistMode('report')">Report</button>
+    </div>
+
+    <div id="hist-log">
+      <div class="add-row">
+        <button class="btn" onclick="shiftHistDay(-1)" title="Previous day">‹</button>
+        <input type="date" id="histDate" class="date-in" onchange="renderHistory()"/>
+        <button class="btn" onclick="shiftHistDay(1)" title="Next day">›</button>
+        <button class="btn" onclick="document.getElementById('histDate').value=todayStr();renderHistory()">Today</button>
+        <span class="sc-time" id="histDayTotal" style="margin-left:auto"></span>
+      </div>
+      <div class="site-cards" id="histRows"></div>
+
+      <div class="sec-hd" style="margin-top:22px">Add study time</div>
+      <div class="s-sub" style="margin:-4px 0 10px">For study you forgot to time. Saved as a manual entry on the day selected above.</div>
+      <div class="add-row">
+        <input id="histAddLabel" list="timerSuggest" autocomplete="off" placeholder="What did you study?"/>
+        <input id="histAddDur" placeholder="1:30 or 90m" style="max-width:120px;flex:none" onkeydown="if(event.key==='Enter')addPastSession()"/>
+        <button class="btn" onclick="addPastSession()">+ Add</button>
+      </div>
+      <div class="s-sub" id="histMsg"></div>
+    </div>
+
+    <div id="hist-report" style="display:none">
+      <div class="add-row" style="flex-wrap:wrap">
+        <select id="repRange" class="t-sel" style="flex:none" onchange="onRepRange()">
+          <option value="this-week">This week</option>
+          <option value="last-week">Last week</option>
+          <option value="this-month" selected>This month</option>
+          <option value="last-month">Last month</option>
+          <option value="last-30">Last 30 days</option>
+          <option value="this-year">This year</option>
+          <option value="all">All time</option>
+          <option value="custom">Custom…</option>
+        </select>
+        <input type="date" id="repFrom" class="date-in" style="display:none" onchange="renderReport()"/>
+        <input type="date" id="repTo" class="date-in" style="display:none" onchange="renderReport()"/>
+        <div class="theme-pills" id="repGroupPills" style="margin-left:auto">
+          <button class="theme-pill sel" data-group="subjects" onclick="setRepGroup('subjects')">Subjects</button>
+          <button class="theme-pill" data-group="items" onclick="setRepGroup('items')">Items</button>
+        </div>
+      </div>
+      <div class="s-sub" id="repRangeLbl" style="margin:-6px 0 12px"></div>
+      <div class="stats-row" id="repStats"></div>
+      <div class="sec-hd">Breakdown</div>
+      <div class="site-dist" id="repDist"></div>
+      <div class="sec-hd" id="repChartHd" style="margin-top:18px">By day</div>
+      <div class="bar-chart" id="repChart"></div>
+    </div>
   </div>
 
   <!-- DEBUG -->
@@ -727,6 +786,7 @@ function gotoView(id, el) {
     // and setAddKind() isn't run at startup (it would scan windows too early).
     if (addKind === 'app' && !editingDomain) refreshAppPicker()
   }
+  if (id === 'history') { refreshTimerSuggestions(); setHistMode(histMode) }
 }
 
 // ── Helpers ───────────────────────────────────────────────────
@@ -1632,6 +1692,239 @@ async function unmergeLabel(from) {
   await saveTaxonomy({ ...t, aliases })
 }
 
+// ── History: day log ──────────────────────────────────────────
+// Edits go through main.js (edit-session / delete-session / add-past-session).
+// Only this device's rows can be edited — each device is authoritative for
+// its own rows, so an edit to another device's row would be undone by that
+// device's next sync. Any row can be deleted: deletes travel as tombstones.
+let histMode = 'log'
+let histRows = []        // rows on screen, indexed by the buttons
+let histEditIdx = -1
+
+function setHistMode(mode) {
+  histMode = mode
+  document.querySelectorAll('#histModePills .theme-pill').forEach(p => p.classList.toggle('sel', p.dataset.mode === mode))
+  document.getElementById('hist-log').style.display = mode === 'log' ? '' : 'none'
+  document.getElementById('hist-report').style.display = mode === 'report' ? '' : 'none'
+  mode === 'log' ? renderHistory() : renderReport()
+}
+
+function histDate() {
+  const el = document.getElementById('histDate')
+  el.max = todayStr()
+  if (!el.value || el.value > el.max) el.value = el.max
+  return el.value
+}
+
+function shiftHistDay(n) {
+  const [y, m, d] = histDate().split('-').map(Number)
+  const ds = dateStr(new Date(y, m - 1, d + n))
+  if (ds > todayStr()) return
+  document.getElementById('histDate').value = ds
+  histEditIdx = -1
+  renderHistory()
+}
+
+// "1:30", "90", "90m", "1h30", "1h 30m", "2h" → seconds; bare numbers are minutes.
+function parseDuration(str) {
+  const s = String(str || '').trim().toLowerCase()
+  let m
+  if ((m = s.match(/^(\d+):([0-5]?\d)$/))) return (+m[1] * 60 + +m[2]) * 60
+  if ((m = s.match(/^(\d+)\s*m?$/))) return +m[1] * 60
+  if ((m = s.match(/^(\d+)\s*h(?:\s*(\d+)\s*m?)?$/))) return (+m[1] * 60 + +(m[2] || 0)) * 60
+  return NaN
+}
+function fmtHMM(secs) { const m = Math.round(secs / 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` }
+
+const isOwnSession = s => !s.device || s.device === appData.settings?.deviceId
+
+function renderHistory() {
+  const ds = histDate()
+  histRows = (appData.sessions || []).filter(s => s.date === ds).sort((a, b) => b.seconds - a.seconds)
+  const total = histRows.reduce((a, s) => a + s.seconds, 0)
+  document.getElementById('histDayTotal').textContent = total ? `${secsToHM(total)} total` : ''
+  const el = document.getElementById('histRows')
+  if (!histRows.length) { el.innerHTML = '<span style="font-size:12px;color:var(--text3)">Nothing recorded on this day.</span>'; return }
+  el.innerHTML = histRows.map((s, i) => {
+    const name = siteLabel(canonDomain(s.domain))
+    const subj = subjectOf(s.domain)
+    const color = subj ? subj.color : colorForDomain(canonDomain(s.domain))
+    const own = isOwnSession(s)
+    const meta = [s.manual ? 'Manual' : 'Auto', own ? 'this device' : 'other device', subj?.name].filter(Boolean).join(' · ')
+    const right = i === histEditIdx
+      ? `<input class="hist-dur-in" id="histEditIn" value="${fmtHMM(s.seconds)}" onkeydown="if(event.key==='Enter')saveHistEdit(${i});if(event.key==='Escape')cancelHistEdit()"/>
+         <button class="btn" style="padding:4px 10px" onclick="saveHistEdit(${i})">Save</button>
+         <button class="btn" style="padding:4px 10px" onclick="cancelHistEdit()">Cancel</button>`
+      : `<span class="sc-time">${secsToHM(s.seconds)}</span>
+         ${own ? `<button class="del-btn" onclick="startHistEdit(${i})" title="Edit duration">✎</button>`
+               : `<button class="del-btn" style="opacity:.35;cursor:default" title="Recorded on another device — edit it there, or delete it here">✎</button>`}
+         <button class="del-btn" onclick="deleteHistRow(${i})" title="Delete">✕</button>`
+    return `<div class="site-card">
+      <div class="sc-av" style="background:${color}26;color:${color}">${escapeHtml(name.trim().charAt(0).toUpperCase())}</div>
+      <div class="sc-info"><div class="sc-name">${escapeHtml(name)}</div><div class="sc-dom">${escapeHtml(meta)}</div></div>
+      ${right}
+    </div>`
+  }).join('')
+  if (histEditIdx !== -1) { const inp = document.getElementById('histEditIn'); inp?.focus(); inp?.select() }
+}
+
+function startHistEdit(i) { histEditIdx = i; renderHistory() }
+function cancelHistEdit() { histEditIdx = -1; renderHistory() }
+
+async function saveHistEdit(i) {
+  const s = histRows[i]; if (!s) return
+  const inp = document.getElementById('histEditIn')
+  const secs = parseDuration(inp.value)
+  if (!(secs >= 60)) { inp.style.borderColor = 'var(--red)'; inp.title = 'Use h:mm or minutes, at least 1 minute — delete the row to remove it'; return }
+  const r = await window.api.editSession({ key: sessionKey(s), seconds: secs })
+  histEditIdx = -1
+  if (r.ok) await reloadAll(); else renderHistory()
+}
+
+async function deleteHistRow(i) {
+  const s = histRows[i]; if (!s) return
+  const where = isOwnSession(s) ? '' : '\n\nIt was recorded on another device and will be removed there too at its next sync.'
+  if (!confirm(`Delete ${secsToHM(s.seconds)} of "${siteLabel(canonDomain(s.domain))}" (${s.manual ? 'manual' : 'auto'}) on ${s.date}?${where}\n\nThis can't be undone.`)) return
+  histEditIdx = -1
+  const r = await window.api.deleteSession({ key: sessionKey(s) })
+  if (r.ok) await reloadAll()
+}
+
+async function addPastSession() {
+  const label = document.getElementById('histAddLabel').value.trim()
+  const durIn = document.getElementById('histAddDur')
+  const msg = document.getElementById('histMsg')
+  const secs = parseDuration(durIn.value)
+  if (!label) { document.getElementById('histAddLabel').focus(); return }
+  if (!(secs >= 60) || secs > 24 * 3600) { msg.textContent = 'Duration: h:mm (1:30) or minutes (90), between 1 minute and 24 hours.'; durIn.focus(); return }
+  const date = histDate()
+  const r = await window.api.addPastSession({ domain: resolveManualDomain(label), seconds: secs, date })
+  if (!r.ok) { msg.textContent = 'Could not save that entry.'; return }
+  msg.textContent = `Added ${secsToHM(secs)} of "${label}" on ${date}.`
+  document.getElementById('histAddLabel').value = ''; durIn.value = ''
+  await reloadAll()
+}
+
+// ── History: report ───────────────────────────────────────────
+// Any date range, grouped by subject (with the items inside each) or by item.
+// Ranges are in study days, anchored on studyNow() like the dashboard.
+let repGroup = 'subjects'
+
+function setRepGroup(g) {
+  repGroup = g
+  document.querySelectorAll('#repGroupPills .theme-pill').forEach(p => p.classList.toggle('sel', p.dataset.group === g))
+  renderReport()
+}
+
+function onRepRange() {
+  const custom = document.getElementById('repRange').value === 'custom'
+  const from = document.getElementById('repFrom'), to = document.getElementById('repTo')
+  from.style.display = to.style.display = custom ? '' : 'none'
+  if (custom && !from.value) {
+    const [a, b] = reportRange('this-month'); from.value = a; to.value = b
+  }
+  renderReport()
+}
+
+// → [fromKey, toKey], inclusive date keys.
+function reportRange(kind) {
+  const t = studyNow(), today = dateStr(t)
+  const d = (y, m, day) => dateStr(new Date(y, m, day))
+  const Y = t.getFullYear(), M = t.getMonth(), D = t.getDate()
+  const mon = D - ((t.getDay() + 6) % 7)
+  switch (kind) {
+    case 'this-week':  return [d(Y, M, mon), today]
+    case 'last-week':  return [d(Y, M, mon - 7), d(Y, M, mon - 1)]
+    case 'this-month': return [d(Y, M, 1), today]
+    case 'last-month': return [d(Y, M - 1, 1), d(Y, M, 0)]
+    case 'last-30':    return [d(Y, M, D - 29), today]
+    case 'this-year':  return [d(Y, 0, 1), today]
+    case 'all': {
+      const first = (appData.sessions || []).reduce((a, s) => !a || s.date < a ? s.date : a, null)
+      return [first || today, today]
+    }
+    default: {
+      let a = document.getElementById('repFrom').value || today, b = document.getElementById('repTo').value || today
+      if (a > b) [a, b] = [b, a]
+      return [a, b > today ? today : b]
+    }
+  }
+}
+
+function eachDay(from, to, fn) {
+  const [y, m, d] = from.split('-').map(Number)
+  for (let t = new Date(y, m - 1, d); dateStr(t) <= to; t.setDate(t.getDate() + 1)) fn(dateStr(t), new Date(t))
+}
+const keyToDate = k => new Date(k + 'T00:00:00')
+const shortDate = k => keyToDate(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
+function renderReport() {
+  let [from, to] = reportRange(document.getElementById('repRange').value)
+  // Days before the first record aren't missed study — don't let them drag
+  // the averages down (e.g. "This year" for someone who started in June).
+  const first = (appData.sessions || []).reduce((a, s) => !a || s.date < a ? s.date : a, null)
+  if (first && from < first && first <= to) from = first
+  const rows = (appData.sessions || []).filter(s => s.date >= from && s.date <= to)
+  const byDay = {}; rows.forEach(s => { byDay[s.date] = (byDay[s.date] || 0) + s.seconds })
+  let nDays = 0; eachDay(from, to, () => nDays++)
+  const total = rows.reduce((a, s) => a + s.seconds, 0)
+  const active = Object.values(byDay).filter(v => v > 0).length
+  const goalSecs = goalH * 3600
+  const hit = Object.values(byDay).filter(v => v >= goalSecs).length
+  const best = Object.entries(byDay).reduce((a, b) => !a || b[1] > a[1] ? b : a, null)
+
+  document.getElementById('repRangeLbl').textContent = `${shortDate(from)} – ${shortDate(to)}, ${keyToDate(to).getFullYear()} · ${nDays} day${nDays === 1 ? '' : 's'}`
+  const box = (lbl, val, sub) => `<div class="stat-box"><div class="stat-lbl">${lbl}</div><div class="stat-val">${val}</div><div class="stat-sub">${sub}</div></div>`
+  document.getElementById('repStats').innerHTML =
+    box('⏱ Total', total ? secsToHM(total) : '–', `avg ${secsToHM(Math.round(total / Math.max(1, nDays)))}/day`) +
+    box('📅 Active days', `${active}/${nDays}`, `${Math.round(active / Math.max(1, nDays) * 100)}% of days`) +
+    box('🎯 Goal met', `${hit}/${nDays}`, `${goalH}h a day`) +
+    box('🏆 Best day', best ? secsToHM(best[1]) : '–', best ? shortDate(best[0]) : '–')
+
+  // Breakdown
+  const byItem = {}; rows.forEach(s => { const k = canonDomain(s.domain); byItem[k] = (byItem[k] || 0) + s.seconds })
+  const pct = v => Math.round(v / (total || 1) * 100)
+  const dist = document.getElementById('repDist')
+  if (!total) { dist.innerHTML = '<span style="font-size:12px;color:var(--text3)">Nothing recorded in this range.</span>' }
+  else if (repGroup === 'items') {
+    dist.innerHTML = Object.entries(byItem).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => distRowHtml(siteLabel(k), subjectOf(k)?.color || colorForDomain(k), v, pct(v))).join('')
+  } else {
+    const groups = {}
+    Object.entries(byItem).forEach(([k, v]) => {
+      const sj = subjectOf(k), g = sj ? sj.id : ''
+      if (!groups[g]) groups[g] = { name: sj ? sj.name : 'Unassigned', color: sj ? sj.color : '#888888', secs: 0, items: [] }
+      groups[g].secs += v; groups[g].items.push([k, v])
+    })
+    dist.innerHTML = Object.values(groups).sort((a, b) => b.secs - a.secs).map(g =>
+      distRowHtml(g.name, g.color, g.secs, pct(g.secs)) +
+      `<div class="sd-sub">${g.items.sort((a, b) => b[1] - a[1]).map(([k, v]) => `${escapeHtml(siteLabel(k))} ${secsToHM(v)}`).join(' · ')}</div>`
+    ).join('')
+  }
+
+  // Trend: one bar per day up to ~2 months, per Monday-start week beyond that.
+  const buckets = []
+  if (nDays <= 62) {
+    eachDay(from, to, (k, dt) => buckets.push({ lbl: nDays <= 14 ? dt.toLocaleDateString('en-US', { weekday: 'short' }) : String(dt.getDate()), tip: shortDate(k), secs: byDay[k] || 0 }))
+  } else {
+    let cur = null
+    eachDay(from, to, (k, dt) => {
+      if (!cur || dt.getDay() === 1) { cur = { lbl: shortDate(k), tip: `Week of ${shortDate(k)}`, secs: 0 }; buckets.push(cur) }
+      cur.secs += byDay[k] || 0
+    })
+  }
+  document.getElementById('repChartHd').textContent = nDays <= 62 ? 'By day' : 'By week'
+  const max = Math.max(1, ...buckets.map(b => b.secs))
+  const perBar = nDays <= 62 ? goalSecs : goalSecs * 7
+  const showVals = buckets.length <= 14
+  document.getElementById('repChart').innerHTML = buckets.map(b => `<div class="bar-col" title="${escapeHtml(b.tip)} · ${b.secs ? secsToHM(b.secs) : 'no study'}">
+      ${showVals ? `<div class="bar-val">${b.secs ? secsToHM(b.secs) : '–'}</div>` : ''}
+      <div class="bar-fill" style="height:${b.secs ? Math.max(6, Math.round(b.secs / max * 72)) : 3}px;background:${b.secs >= perBar ? 'var(--sc3)' : b.secs ? 'var(--sc1)' : 'var(--bg3)'}"></div>
+      <div class="bar-lbl">${escapeHtml(b.lbl)}</div>
+    </div>`).join('')
+  document.getElementById('repChart').style.gap = buckets.length > 31 ? '2px' : buckets.length > 14 ? '4px' : '8px'
+}
+
 // ── Settings ──────────────────────────────────────────────────
 // Streak color drives the 4-level calendar/heatmap intensity ramp; accent
 // color drives buttons/toggles/tabs. They used to be the same single value
@@ -1689,13 +1982,24 @@ async function setDayStart(h) {
   settings.dayStartHour = dayStartHour
   settings.goalHours = goalH
   await window.api.saveSettings(settings)
+  await reloadAll()
+}
+
+// Re-pull everything from main and rebuild every view that reads sessions —
+// after anything that changes history (day boundary, History tab edits).
+async function reloadAll() {
   appData = await window.api.getData()
+  const ss = appData.sessions || []
   renderStats(appData)
-  buildStreak(appData.sessions || [])
-  buildBarChart(appData.sessions || [])
-  buildHeatmap(appData.sessions || [])
-  buildSiteDist(appData.sites || [], appData.sessions || [])
-  buildInsights(appData.sessions || [])
+  buildStreak(ss)
+  buildBarChart(ss)
+  buildHeatmap(ss)
+  buildSiteDist(appData.sites || [], ss)
+  buildInsights(ss)
+  buildLevel(ss)
+  buildBadges(ss)
+  refreshTimerSuggestions()
+  if (document.getElementById('view-history').classList.contains('active')) histMode === 'log' ? renderHistory() : renderReport()
 }
 
 function applySettings() {
@@ -1774,11 +2078,19 @@ let autoSyncInterval = null
 // Sessions are tagged with the recording device's id (main.js DEVICE_ID), so
 // merging is a dedup-union keyed by (domain,date,manual,device) instead of
 // summing — running this repeatedly on every periodic sync stays idempotent
-// and never double-counts a device's own seconds.
-function sessionKey(s) { return `${s.domain}|${s.date}|${!!s.manual}|${s.device || 'legacy'}` }
-function mergeSessions(local, cloud) {
+// and never double-counts a device's own seconds. sessionKey() is in shared.js.
+// Each device is the authority for its own rows. Local copies of OTHER
+// devices' rows are only what the last sync delivered, so the cloud copy wins
+// for those — letting local win (as this once did for every row) pushed a
+// stale copy of another device's row back over its newer one in the cloud.
+function mergeSessions(local, cloud, myDevice) {
   const map = new Map()
-  ;[...(cloud || []), ...(local || [])].forEach(s => map.set(sessionKey(s), s))
+  ;(cloud || []).forEach(s => map.set(sessionKey(s), s))
+  ;(local || []).forEach(s => {
+    const k = sessionKey(s)
+    const own = !s.device || s.device === myDevice
+    if (own || !map.has(k)) map.set(k, s)
+  })
   return [...map.values()]
 }
 // Same tombstone idea as mergeDeletedSites() below, but for individual session
@@ -1830,8 +2142,12 @@ async function syncWithCloud(uid) {
     const deadDomains           = new Set(mergedDeletedSites.map(d => d.domain))
     const mergedSites           = mergeSites(fresh.sites || [], cloud.sites || []).filter(s => !deadDomains.has(s.domain))
     const mergedDeletedSessions = mergeDeletedSessions(fresh.deletedSessions || [], cloud.deletedSessions || [])
-    const deadKeys              = new Set(mergedDeletedSessions.map(d => d.key))
-    const mergedSessions        = mergeSessions(fresh.sessions || [], cloud.sessions || []).filter(s => !deadKeys.has(sessionKey(s)) && !deadDomains.has(s.domain))
+    const deadAt                = new Map()
+    mergedDeletedSessions.forEach(d => { if (!deadAt.has(d.key) || d.deletedAt > deadAt.get(d.key)) deadAt.set(d.key, d.deletedAt) })
+    // Same rule as isDeadSession() in main.js: a tombstone kills only rows
+    // last written before it, so time logged after a delete survives.
+    const isDead = s => deadAt.has(sessionKey(s)) && (s.updatedAt || 0) <= deadAt.get(sessionKey(s))
+    const mergedSessions        = mergeSessions(fresh.sessions || [], cloud.sessions || [], fresh.settings?.deviceId).filter(s => !isDead(s) && !deadDomains.has(s.domain))
     // Subjects/merges are one small settings-like object edited by hand, so
     // whole-object last-writer-wins is enough — no per-field merge.
     const localTax = fresh.taxonomy || { updatedAt: 0 }

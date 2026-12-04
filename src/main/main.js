@@ -113,15 +113,31 @@ function sessionKey(s) { return `${s.domain}|${s.date}|${!!s.manual}|${s.device 
 
 // hours ({hourOfDay: seconds}) rides along the same row — it must be recorded
 // at capture time because a day-level total can't be split back into hours later.
-function addOrMergeSession(domain, seconds, manual, hours) {
-  const date = todayStr()
+function addOrMergeSession(domain, seconds, manual, hours, date = todayStr()) {
   let row = appData.sessions.find(s => s.domain === domain && s.date === date && !!s.manual === !!manual && s.device === DEVICE_ID)
   if (!row) { row = { domain, seconds: 0, manual, date, device: DEVICE_ID }; appData.sessions.push(row) }
   row.seconds += seconds
+  row.updatedAt = Date.now()
   if (hours) {
     row.hours = row.hours || {}
     for (const h in hours) row.hours[h] = (row.hours[h] || 0) + hours[h]
   }
+}
+
+// A session tombstone only kills what existed when it was made. Keys are
+// domain|date|manual|device, so deleting today's row and then studying on
+// would recreate the same key — a bare key match deleted that new time on the
+// next sync. Rows carry updatedAt; a row written after the tombstone lives.
+// Rows from before updatedAt existed count as 0, i.e. older than any tombstone.
+// Mirrored by isDeadSession() in index.html.
+function deadSessionMap(tombs) {
+  const m = new Map()
+  ;(tombs || []).forEach(t => { if (!m.has(t.key) || t.deletedAt > m.get(t.key)) m.set(t.key, t.deletedAt) })
+  return m
+}
+function isDeadSession(s, dead) {
+  const at = dead.get(sessionKey(s))
+  return at !== undefined && (s.updatedAt || 0) <= at
 }
 
 // The manual timer runs continuously right up to the moment it's stopped, so
@@ -967,10 +983,12 @@ ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deleted
     appData.sites = sites.filter(s => !deadDomains.has(s.domain))
   }
   if (Array.isArray(sessions)) {
-    const deadKeys    = new Set((appData.deletedSessions || []).map(d => d.key))
+    const dead        = deadSessionMap(appData.deletedSessions)
     const deadDomains = new Set((appData.deletedSites    || []).map(d => d.domain))
-    const ownRows     = appData.sessions.filter(isOwnRow)
-    const otherRows   = sessions.filter(s => !isOwnRow(s) && !deadKeys.has(sessionKey(s)) && !deadDomains.has(s.domain))
+    // Own rows are still never taken from the snapshot, but another device
+    // may have deleted one of them (History tab) — honour that tombstone.
+    const ownRows     = appData.sessions.filter(s => isOwnRow(s) && !isDeadSession(s, dead))
+    const otherRows   = sessions.filter(s => !isOwnRow(s) && !isDeadSession(s, dead) && !deadDomains.has(s.domain))
     appData.sessions = [...ownRows, ...otherRows]
   }
   saveData(appData)
@@ -988,6 +1006,58 @@ ipcMain.handle('log-session', (_, session) => {
   send(stickyWin, 'stats-updated', payload)   // ← sync widget on manual save
   send(mainWin,   'stats-updated', payload)
   return payload
+})
+
+// ── History edits (History tab) ───────────────────────────────
+function statsPayload() {
+  const payload = { todaySeconds: todaySeconds() + todayLiveExtra, streak: streakDays() }
+  send(stickyWin, 'stats-updated', payload)
+  send(mainWin,   'stats-updated', payload)
+  return payload
+}
+
+// Study the timer never saw (forgot to start it). Logged as a manual row on
+// the chosen day; no hour split, since when in the day it happened is unknown
+// and the heatmap only shows what was measured.
+ipcMain.handle('add-past-session', (_, { domain, seconds, date }) => {
+  if (!domain || !(seconds >= 60) || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date > todayStr()) return { ok: false }
+  addOrMergeSession(String(domain), Math.round(seconds), true, null, date)
+  saveData(appData)
+  return { ok: true, ...statsPayload() }
+})
+
+// Only this device's rows can be edited: every device is authoritative for
+// its own rows (see apply-synced-data), so an edit to another device's row
+// would be overwritten by that device's next sync. Those can only be deleted.
+ipcMain.handle('edit-session', (_, { key, seconds }) => {
+  const row = appData.sessions.find(s => sessionKey(s) === key && s.device === DEVICE_ID)
+  if (!row || !(seconds >= 0)) return { ok: false }
+  const next = Math.round(seconds)
+  if (row.hours && row.seconds > 0) {
+    // Scale the hour split with the total so the heatmap stays consistent;
+    // the rounding remainder goes to the largest bucket.
+    const f = next / row.seconds, hours = {}
+    let sum = 0, big = null
+    for (const [h, v] of Object.entries(row.hours)) {
+      hours[h] = Math.round(v * f); sum += hours[h]
+      if (big === null || v > row.hours[big]) big = h
+    }
+    if (big !== null) hours[big] += next - sum
+    row.hours = hours
+  }
+  row.seconds = next
+  row.updatedAt = Date.now()
+  saveData(appData)
+  return { ok: true, ...statsPayload() }
+})
+
+ipcMain.handle('delete-session', (_, { key }) => {
+  if (!appData.sessions.some(s => sessionKey(s) === key)) return { ok: false }
+  appData.sessions = appData.sessions.filter(s => sessionKey(s) !== key)
+  appData.deletedSessions = appData.deletedSessions.filter(d => d.key !== key)
+  appData.deletedSessions.push({ key, deletedAt: Date.now() })
+  saveData(appData)
+  return { ok: true, ...statsPayload() }
 })
 
 // A timer left in data.json means the last run ended without going through

@@ -21,6 +21,10 @@ function normDayStartHour(h) { return Number.isInteger(h) && h >= 0 && h <= 6 ? 
 function setDayStartHour(h) { dayStartHour = normDayStartHour(h) }
 function studyNow() { const d = new Date(); d.setHours(d.getHours() - dayStartHour); return d }
 function todayStr() { return dateStr(studyNow()) }
+// Identifies one session row: one per item, day, kind and device. Must match
+// sessionKey() in main.js — tombstones and the History tab's edits use it.
+function sessionKey(s) { return `${s.domain}|${s.date}|${!!s.manual}|${s.device || 'legacy'}` }
+
 function monthStr(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}` }
 
 // HH:MM:SS for the running clocks. Clamped at zero: the widget's total is

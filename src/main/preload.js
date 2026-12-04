@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('api', {
   applySyncedData: (data) => ipcRenderer.invoke('apply-synced-data', data),
   saveTaxonomy: (t)      => ipcRenderer.invoke('save-taxonomy', t),
   recordBadges: (ids)    => ipcRenderer.invoke('record-badges', ids),
+  addPastSession: (p)    => ipcRenderer.invoke('add-past-session', p),
+  editSession:  (p)      => ipcRenderer.invoke('edit-session', p),
+  deleteSession: (p)     => ipcRenderer.invoke('delete-session', p),
 
   minimize:    () => ipcRenderer.send('window-minimize'),
   maximize:    () => ipcRenderer.send('window-maximize'),
