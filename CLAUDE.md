@@ -14,7 +14,9 @@ No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, p
 - `src/main/preload.js` — contextBridge API exposed to renderers as `window.api`.
 - `src/renderer/index.html` — main window, all in one file (inline `<style>` + `<script>`). A left sidebar navigates Overview / History / Subjects / Tracked apps / Settings (Ctrl+1…5); Account is reached from the sync status at the bottom of the sidebar, Debug from Settings → Advanced. See "Overview layout" below.
 - `src/renderer/sticky.html` — floating widget: progress ring, mascot emoji, level icon, collapsible badge strip, running-manual-timer display, 6 themes.
-- `src/renderer/shared.js` and `src/renderer/achievements.js` — plain `<script src>` includes loaded by **both** renderers, in that order, before their own inline scripts. With no build step this is the only way the two pages share code. `shared.js` holds `dateStr`/`todayStr`/`monthStr`, `fmtClock` and `ACCENT_COLORS`; put anything else both pages need here rather than copying it.
+- `src/renderer/shared.js` and `src/renderer/achievements.js` — plain `<script src>` includes loaded by **both** renderers, in that order, before their own inline scripts. With no build step this is the only way the two pages share code. `shared.js` holds `dateStr`/`todayStr`/`studyNow`/`setDayStartHour`/`monthStr`, `sessionKey`, `fmtClock` and `ACCENT_COLORS`; put anything else both pages need here rather than copying it.
+- `src/renderer/tokens.css` — typography tokens linked by both pages (see Conventions).
+- `design-mockups/` (untracked, not shipped) — the two HTML mockups from the 1.5.0 redesign; Option B is what was built.
 - `src/renderer/firebase-config.js` — **gitignored**, contains real Firebase API key. Copy from `firebase-config.example.js` and fill in your own project to get login/sync working. Without it, everything except the Account tab works fine.
 
 ## Data model
@@ -52,6 +54,7 @@ All live under Settings → Display and are applied by `applySettings()` in `ind
 - **Titles are Unicode end to end.** `GetWindowText` is imported with `CharSet = CharSet.Unicode` and the helper/scripts write UTF-8 (`Console.OutputEncoding` / `[Console]::OutputEncoding`). Without both, Vietnamese/CJK titles came through as `?` or `Gi� Thi�n` — which also breaks title-keyword matching for websites with such titles. Keep both if you touch `WINHELPER_CS`, `PS_SCRIPT` or `PS_SCRIPT_APPS`.
 - `matchSite(info)` — website entries match by domain keyword in title; app entries match by exact process name (case-insensitive). Shared keyword logic lives in `matchesByTitle()`.
 - Cross-process string passing uses `\x01` as a field separator (titles/URLs can contain `|`, so plain pipe-delimiting was unsafe). When editing the PowerShell scripts, the separator is written as `` $([char]1) `` — don't try to type a literal control character into a string edit; use `[char]1` in PowerShell or `'\x01'` in JS.
+- **Claude desktop's window title is always just "Claude"**, whatever conversation is open, so per-conversation or per-project tracking of it isn't possible from the title. Users get finer grouping by assigning it a subject instead.
 - Only **two** PowerShell paths remain: `PS_SCRIPT` (foreground window, fallback for the native helper) and `PS_SCRIPT_APPS` (running-app list, runs only when the "Add app" picker opens). A third one used to walk the UI Automation tree to enumerate browser tabs for the manual timer — that's gone, see below.
 
 - **Minimum visit (`MIN_VISIT_SECS`, 30s).** A focus visit shorter than this is discarded when it ends. The periodic flush waits until a visit reaches the minimum, so a short visit never touches disk and `flushAutoSession()` can drop all of `todayLiveExtra` safely. Don't let the periodic flush run before the minimum, or a discarded visit would already be half-written.
@@ -94,7 +97,7 @@ The Overview (`#view-dash`) is a 6-column bento grid of `.tile`s (`s2/s3/s4/s6` 
 
 Self-serve analytics built from `sessions[]` already in memory — no extra tracking. Lives in `buildInsights()` in `index.html`, rendered into `#insightsBox`.
 
-- **Trend vs last week** — anchored to the actual Monday-start calendar week (not a rolling 7-day window), comparing the same number of elapsed days on both sides so a partial current week isn't unfairly stacked against a full previous week. **`weekTotals()` is the single source of truth for this window** — both this insight and the Overview's week numbers read from it (the period tile uses `periodRange()`, the same Monday-start window), and `renderStats()` owns the ▲/▼ badge. They were separate before: the box summed a rolling 7 days while the arrow *inside the same box* was already calendar-week based, so the number and the percentage described different windows (the box read ~4× high). Don't reintroduce a second week calculation.
+- **Trend vs last week** — anchored to the actual Monday-start calendar week (not a rolling 7-day window), comparing the same number of elapsed days on both sides so a partial current week isn't unfairly stacked against a full previous week. **`weekTotals()` is the single source of truth for this window** — both this insight and the Overview's week numbers read from it (the period tile uses `periodRange()`, the same Monday-start window), and `renderPeriod()` owns the ▲/▼ badge. They were separate before: the box summed a rolling 7 days while the arrow *inside the same box* was already calendar-week based, so the number and the percentage described different windows (the box read ~4× high). Don't reintroduce a second week calculation.
 - **Goal hit-rate** — % of days in a trailing window that hit `goalHours`; window caps at 30 days but shrinks to days-since-first-session so a new install isn't penalized for days before tracking started. Only shown once ≥3 days of history exist.
 - **Best weekday** — average seconds per occurrence (not total), so a weekday with more calendar occurrences in the data doesn't win unfairly.
 - **Peak focus window** — best contiguous 3-hour block in the `hours` buckets, wrapping past midnight. Its share is measured against *bucketed* time, not all-time, because rows predating the `hours` field carry none and would deflate every percentage. Stays silent below 25% (a flat spread gives 3/24 ≈ 13%, so anything near that is a maximum picked out of noise, not a finding).
@@ -139,6 +142,16 @@ Data + pure computation live in `src/renderer/achievements.js`, loaded by both p
 
 After any change, `reloadAll()` re-reads data and rebuilds every view; don't patch `appData` in the renderer by hand.
 
+## Testing changes (no test suite — drive the real app)
+
+There are no unit tests. Changes are verified by launching the real `main.js` under Electron from a throwaway harness directory (outside the repo, e.g. the session scratchpad) that:
+- copies the real `%APPDATA%\studytrack\data.json` into a fresh `userData` folder and calls `app.setPath('userData', …)` **before** `require(APP_MAIN)` — never touch the real `data.json`; a fresh `userData` also has no Firebase session, so nothing syncs to the cloud;
+- stubs `app.setLoginItemSettings = () => {}` so a test run never rewrites the startup registration;
+- waits ~4.5s, finds the window by URL (`index.html` / `sticky.html`), drives it with `webContents.executeJavaScript(...)` (e.g. `gotoView`, `setOverviewRange`, `addPastSession`), logs `console-message` level ≥2 as errors, and saves `capturePage()` screenshots;
+- run as `REAL_DATA="$APPDATA/studytrack/data.json" APP_MAIN=<repo>/src/main/main.js ./node_modules/.bin/electron <harness-dir>` with a `package.json` of `{"name":"studytrack-e2e","main":"main.js"}`.
+
+Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron load that file instead (it silently never runs); a killed run can leave orphan `electron.exe` processes that must be stopped before the next one; tests that need the foreground window will fight whatever the user is doing — don't steal focus repeatedly. Syntax-check the inline scripts by extracting each `<script>` block to an `.mjs` file and running `node --check`.
+
 ## Build / release
 
 - `npm run build` → `electron-builder`, produces `dist/StudyTrack Setup x.x.x.exe`.
@@ -147,6 +160,7 @@ After any change, `reloadAll()` re-reads data and rebuilds every view; don't pat
 - **`src/renderer/firebase-config.js` must exist before any release build.** It's gitignored, so a fresh clone lacks it, and the build still succeeds without it — shipping a release where cloud sync silently fails on every device that auto-updates. Copy it from a previous install's `resources/app.asar` (`npx asar extract-file`) if the original is gone.
 - Auto-update: `electron-updater`, checks GitHub Releases (`build.publish` in package.json points at `frostme185-png/StudyTrack`). Only active when `app.isPackaged` — never fires under `npm start`. To ship an update: bump `version` in package.json, then `npm run release` (needs `GH_TOKEN` env var) or manually upload the `dist/` artifacts to a new GitHub Release.
 - `build.publish.releaseType: "release"` is set so `npm run release` auto-publishes instead of leaving a draft — electron-builder's GitHub provider defaults to `draft: true`, and `electron-updater` ignores draft/prerelease releases entirely, so a forgotten unpublished draft silently breaks auto-update for every other device until someone notices and clicks Publish on GitHub manually.
+- **Release routine:** bump `version` in package.json, commit, `git tag vX.Y.Z`, push `main` and the tag. The owner then runs `npm run release` themselves with `GH_TOKEN` entered via `Read-Host` — never handle the token. Afterwards verify via the GitHub API (release not draft/prerelease, `.exe` + `.blockmap` + `latest.yml` attached), that `latest.yml` names the new version, and that `dist/win-unpacked/resources/app.asar` contains `firebase-config.js`. **Never move or force-push a tag** — if a tagged commit needs changes, bump to the next patch version instead (v1.3.1 and v1.3.2 exist as tags without releases for exactly this reason).
 - `requestedExecutionLevel: requireAdministrator` is intentional — reading other processes' window titles needs it.
 - **Launch at startup is a scheduled task, not the Run key** (packaged Windows builds, `setStartupTask()` in main.js). With UAC on, Windows silently skips Run-key entries that need elevation at logon, so the Run key only ever worked on machines with UAC off. The task (`StudyTrack`, logon trigger, `HighestAvailable`) starts it elevated with no prompt. `ExecutionTimeLimit PT0S` and the battery flags are required: the task defaults kill the app after 72h and skip it off AC power. `syncLoginItem()` removes the Run entries (current and legacy names) so a UAC-off machine doesn't start two copies; it falls back to the Run key only if `schtasks` fails.
 
@@ -154,6 +168,11 @@ After any change, `reloadAll()` re-reads data and rebuilds every view; don't pat
 
 - Multiple `electron.exe` entries in Task Manager for one running app instance is normal (Chromium multi-process: main + GPU + renderer, etc).
 - If `start.bat` (which relaunches itself elevated) was used, leftover admin-elevated `electron.exe` processes can survive and can't be killed from a non-elevated shell — they can also race-write `data.json`. Kill via Task Manager or reboot if test data looks inconsistent.
+
+## Status (2026-12-04)
+
+- Latest release: **v1.5.1** (sidebar + bento Overview, History tab, typography tokens). `main` is ahead of it with commit `66ba81d` (Unicode window titles, Report chart label/baseline fix) — next release would be 1.5.2.
+- The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
 
 ## Conventions
 
