@@ -147,6 +147,6 @@ function computeBadgeStates(sessions, goalSecs, recorded = {}) {
 
   return BADGES.map(b => {
     const reached = VALUE_BY_KIND[b.kind] >= b.threshold
-    return { ...b, earned: reached || !!recorded[b.id], newlyEarned: reached && !recorded[b.id] }
+    return { ...b, value: VALUE_BY_KIND[b.kind], earned: reached || !!recorded[b.id], newlyEarned: reached && !recorded[b.id] }
   })
 }

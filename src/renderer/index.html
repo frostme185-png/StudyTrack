@@ -7,7 +7,7 @@
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
   --bg:#ffffff;--bg2:#f5f5f5;--bg3:#e8e8e8;
-  --text:#1a1a1a;--text2:#555;--text3:#999;
+  --text:#1a1a1a;--text2:#555;--text3:#6e6e73;
   --border:rgba(0,0,0,0.09);--border2:rgba(0,0,0,0.18);
   --accent:#1D9E75;--red:#E24B4A;--radius:8px;
   --sc1:#9FE1CB;--sc2:#5DCAA5;--sc3:#1D9E75;--sc4:#0F6E56;
@@ -15,7 +15,7 @@
 }
 @media(prefers-color-scheme:dark){:root{
   --bg:#1c1c1e;--bg2:#2c2c2e;--bg3:#3a3a3c;
-  --text:#f0f0f0;--text2:#aaa;--text3:#666;
+  --text:#f0f0f0;--text2:#b4b4b8;--text3:#8e8e93;
   --border:rgba(255,255,255,0.08);--border2:rgba(255,255,255,0.15);
   --glass-bg:rgba(255,255,255,.07);--glass-border:rgba(255,255,255,.14);
 }}
@@ -35,20 +35,50 @@ body[data-dash-theme="glass"] .timer-card,
 body[data-dash-theme="glass"] .insight-row,
 body[data-dash-theme="glass"] .s-group,
 body[data-dash-theme="glass"] .site-card,
-body[data-dash-theme="glass"] .debug-panel{
+body[data-dash-theme="glass"] .debug-panel,
+body[data-dash-theme="glass"] .tile,
+body[data-dash-theme="glass"] .side-mini{
   background:var(--glass-bg);border-color:var(--glass-border);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
 }
-body{font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+body{font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;overflow:hidden;user-select:none}
+body[data-dash-theme="glass"] .sidebar{background:color-mix(in srgb, var(--bg2) 55%, transparent)}
 
-/* Titlebar */
-.titlebar{height:42px;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;-webkit-app-region:drag;flex-shrink:0}
+/* Sidebar: navigation + an always-visible "today" summary, so progress is in
+   view on every page, not only the Overview. */
+.sidebar{width:196px;flex-shrink:0;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:0 10px 10px}
+.side-logo{height:52px;display:flex;align-items:center;gap:9px;padding:0 8px;font-weight:700;font-size:14px;-webkit-app-region:drag}
+.side-logo span{width:22px;height:22px;border-radius:7px;background:var(--accent);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.nav{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:none;border-radius:8px;background:transparent;color:var(--text2);font-size:13px;cursor:pointer;text-align:left;font-family:inherit;margin-bottom:2px}
+.nav:hover{background:var(--bg3);color:var(--text)}
+.nav.active{background:var(--bg3);color:var(--text);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
+.nav .ni{width:16px;text-align:center;font-size:13px;opacity:.85}
+.nav .nk{margin-left:auto;font-size:10px;color:var(--text3);font-weight:400}
+.nav.pin-on .ni{color:var(--accent);opacity:1}
+.side-sep{height:1px;background:var(--border);margin:8px 6px}
+.side-mini{margin-top:auto;padding:12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border);display:flex;flex-direction:column;gap:8px;cursor:pointer}
+.side-mini .row{display:flex;justify-content:space-between;font-size:12px;color:var(--text2)}
+.side-mini .row b{color:var(--text)}
+.side-mini .row.small{font-size:11px;color:var(--text3)}
+.side-acct{display:flex;align-items:center;gap:8px;padding:10px 8px 0;font-size:11px;color:var(--text3);cursor:pointer;border:none;background:none;font-family:inherit;text-align:left}
+.side-acct:hover{color:var(--text)}
+.side-acct .dot{width:7px;height:7px;border-radius:50%;background:var(--bg3);flex-shrink:0}
+.side-acct .dot.on{background:var(--accent)}
+.side-acct .dot.err{background:var(--red)}
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+
+/* Titlebar (top of the main column): page title + window controls */
+.titlebar{height:52px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 14px 0 22px;-webkit-app-region:drag;flex-shrink:0}
+.page-title{font-size:16px;font-weight:600}
+.page-date{font-size:12px;color:var(--text3)}
+.seg{display:flex;background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:3px;-webkit-app-region:no-drag}
+.seg button{padding:4px 12px;border-radius:7px;border:none;background:transparent;color:var(--text2);font-size:12px;cursor:pointer;font-family:inherit}
+.seg button.sel{background:var(--bg3);color:var(--text);font-weight:600}
 .win-dots{display:flex;gap:7px;-webkit-app-region:no-drag;margin-right:12px}
 .wd{width:12px;height:12px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .wd:hover{filter:brightness(0.82)}
 .wd span{display:none}
 .wd-close{background:#E24B4A}.wd-min{background:#EF9F27}.wd-max{background:#639922}
-.win-title{font-size:12px;font-weight:500;color:var(--text2);flex:1;text-align:center}
 
 /* ── Windows titlebar style (Settings → Display → Window controls) ──
    Same three buttons, restyled: pushed flush to the top-right corner with no
@@ -59,7 +89,6 @@ body{font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:
    vary in weight between fonts. */
 body[data-titlebar="windows"] .titlebar{padding-right:0}
 body[data-titlebar="windows"] .win-dots{order:9;gap:0;margin-right:0;margin-left:10px;align-self:stretch}
-body[data-titlebar="windows"] .win-title{text-align:left}
 body[data-titlebar="windows"] .wd{
   width:46px;height:auto;align-self:stretch;border-radius:0;background:transparent;color:var(--text2);
 }
@@ -80,6 +109,73 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 /* Layout */
 .content{flex:1;overflow:hidden}
 .view{display:none;height:100%;overflow-y:auto;padding:18px 22px 22px;max-width:820px;margin:0 auto}
+#view-dash{max-width:1180px}
+
+/* Overview bento grid — 6 columns; tiles span 2/3/4/6. Collapses to full
+   width tiles when the main column gets narrow. */
+.bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.tile{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;min-width:0}
+.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}.s6{grid-column:span 6}
+@media (max-width:980px){.bento .s2,.bento .s4{grid-column:span 6}}
+.t-hd{font-size:11px;color:var(--text3);margin-bottom:10px;display:flex;align-items:center;gap:8px;min-height:20px}
+.t-hd .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.t-link{border:none;background:none;color:var(--accent);font-size:11px;cursor:pointer;font-family:inherit;padding:0}
+.t-link:hover{text-decoration:underline}
+.t-val{font-size:26px;font-weight:700;letter-spacing:-.4px;line-height:1.1}
+.t-sub{font-size:11px;color:var(--text3);margin-top:4px}
+.t-sub b{color:var(--text)}
+.now-row{display:flex;align-items:center;gap:12px}
+.now-row .at-info{flex:1;min-width:0}
+.now-row .at-status{font-size:15px;font-weight:600}
+.now-row .at-detail{font-size:11px;margin-top:3px}
+.now-timer{display:flex;gap:8px;align-items:center;margin-top:14px}
+.now-timer input{flex:1;min-width:0;font-size:13px;padding:9px 12px;border-radius:9px;border:1px solid var(--border2);background:var(--bg);color:var(--text);outline:none}
+.now-timer input:focus{border-color:var(--accent)}
+.now-timer .timer-dig{font-size:15px;min-width:0;color:var(--text3)}
+.now-timer .timer-dig.on{color:var(--text)}
+.btn-primary{border:none;border-radius:9px;padding:9px 16px;font-weight:600;font-size:13px;background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap;font-family:inherit}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-primary.stop{background:transparent;border:1px solid var(--red);color:var(--red)}
+.now-timer-lbl{font-size:11px;color:var(--text3);margin-top:6px;min-height:14px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:4px 10px;border-radius:20px;background:var(--bg3);color:var(--text2);border:none;font-family:inherit;white-space:nowrap}
+button.pill{cursor:pointer}button.pill:hover{color:var(--text)}
+/* Range bars with a dashed goal line */
+.rbars{position:relative;display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:16px}
+.rbars .goal{position:absolute;left:0;right:0;border-top:1px dashed var(--border2);pointer-events:none}
+.rbars .goal span{position:absolute;right:0;top:-14px;font-size:9px;color:var(--text3)}
+.rbar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%;min-width:0}
+.rbar .f{width:100%;max-width:44px;border-radius:4px 4px 2px 2px;min-height:3px}
+.rbar .v,.rbar .l{font-size:10px;color:var(--text3);white-space:nowrap}
+.rbar.today .l{color:var(--text);font-weight:600}
+.rbar.future .f{opacity:.35}
+/* Breakdown donut */
+.donut-wrap{display:flex;gap:16px;align-items:center}
+.donut{width:104px;height:104px;border-radius:50%;flex-shrink:0;position:relative}
+.donut::after{content:'';position:absolute;inset:16px;border-radius:50%;background:var(--bg2)}
+body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--bg) 80%, transparent)}
+.donut b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;z-index:1}
+.legend{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0}
+.legend div{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);min-width:0}
+.legend .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.legend b{margin-left:auto;color:var(--text);font-weight:600;white-space:nowrap}
+.legend .pc{color:var(--text3);font-size:11px;width:32px;text-align:right}
+.lg-sw{width:9px;height:9px;border-radius:3px;flex-shrink:0}
+.t-warn{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text2);margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.t-warn .t-link{margin-left:auto;color:#E8A33D;font-weight:600}
+/* Insight carousel */
+.ins-body{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:var(--text2);min-height:60px}
+.ins-body .ic{width:28px;height:28px;border-radius:8px;background:var(--bg3);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ins-body b{color:var(--text)}
+.pager{display:flex;gap:5px;margin-top:12px}
+.pager i{width:6px;height:6px;border-radius:3px;background:var(--bg3);cursor:pointer}
+.pager i.on{background:var(--text2);width:16px}
+.lvl-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.lvl-row .level-info{flex:1;min-width:180px;max-width:340px}
+#badgeGrid{margin:14px 0 0;grid-template-columns:repeat(10,minmax(0,1fr))}
+@media (max-width:1100px){#badgeGrid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* Heatmap stretches to the tile instead of a fixed 13px grid */
+#heatmapWrap .hm-grid{grid-template-columns:30px repeat(24,minmax(0,1fr));width:100%}
+#heatmapWrap .hm-cell{width:auto;height:16px}
 .view.active{display:block;animation:viewIn .18s ease}
 @keyframes viewIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .tab,.btn,.t-btn,.goal-btn,.theme-pill,.del-btn,.clear-btn,.swatch,.wd{transition:background .15s,color .15s,border-color .15s,filter .15s}
@@ -249,6 +345,26 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 </head>
 <body>
 
+<!-- Sidebar navigation. Ctrl+1…5 switch pages (see the keydown handler). -->
+<aside class="sidebar">
+  <div class="side-logo"><span>S</span>StudyTrack</div>
+  <button class="nav active" data-view="dash" onclick="gotoView('dash',this)"><span class="ni">◉</span>Overview<span class="nk">Ctrl 1</span></button>
+  <button class="nav" data-view="history" onclick="gotoView('history',this)"><span class="ni">☰</span>History<span class="nk">Ctrl 2</span></button>
+  <button class="nav" data-view="subjects" onclick="gotoView('subjects',this)"><span class="ni">◆</span>Subjects<span class="nk">Ctrl 3</span></button>
+  <button class="nav" data-view="sites" onclick="gotoView('sites',this)"><span class="ni">⌖</span>Tracked apps<span class="nk">Ctrl 4</span></button>
+  <div class="side-sep"></div>
+  <button class="nav" data-view="cfg" onclick="gotoView('cfg',this)"><span class="ni">⚙</span>Settings<span class="nk">Ctrl 5</span></button>
+  <button class="nav" id="pinWidgetBtn" onclick="window.api.toggleSticky()" title="Show/hide the floating widget"><span class="ni">📌</span>Widget</button>
+  <div class="side-mini" onclick="gotoView('dash', document.querySelector('.nav[data-view=dash]'))" title="Today's progress">
+    <div class="row"><span>Today</span><b id="side-today">–</b></div>
+    <div class="stat-bar" style="margin:0"><div class="stat-bar-fill" id="side-goal-bar"></div></div>
+    <div class="row small"><span>🔥 <span id="side-streak">–</span>-day streak</span><span id="side-lvl"></span></div>
+  </div>
+  <button class="side-acct" onclick="gotoView('account', document.querySelector('.nav[data-view=account]'))"><span class="dot" id="side-sync-dot"></span><span id="side-sync">Not signed in</span></button>
+  <button class="nav" data-view="account" style="display:none"></button>
+</aside>
+
+<div class="main-col">
 <div class="titlebar">
   <!-- DOM order is the macOS one (close, min, max); the Windows titlebar style
        reorders these with flex `order` and reshapes them entirely in CSS, so
@@ -258,126 +374,113 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
     <div class="wd wd-min" onclick="window.api.minimize()" title="Minimize"><span></span></div>
     <div class="wd wd-max" onclick="window.api.maximize()" title="Maximize"><span></span></div>
   </div>
-  <div class="win-title">StudyTrack</div>
-  <div class="tab-bar">
-    <button class="tab active" onclick="gotoView('dash',this)">Dashboard</button>
-    <button class="tab" onclick="gotoView('sites',this)">Tracking</button>
-    <button class="tab" onclick="gotoView('history',this)">History</button>
-    <button class="tab" onclick="gotoView('cfg',this)">Settings</button>
-    <button class="tab" onclick="gotoView('account',this)">Account</button>
+  <span class="page-title" id="pageTitle">Overview</span>
+  <span class="page-date" id="pageDate"></span>
+  <span style="flex:1"></span>
+  <div class="seg" id="rangeSeg">
+    <button data-range="week" class="sel" onclick="setOverviewRange('week')">Week</button>
+    <button data-range="month" onclick="setOverviewRange('month')">Month</button>
+    <button data-range="year" onclick="setOverviewRange('year')">Year</button>
   </div>
-  <button class="tab" id="pinWidgetBtn" style="-webkit-app-region:no-drag;margin-left:8px" onclick="window.api.toggleSticky()" title="Show/hide the floating widget">📌 Widget</button>
 </div>
 
 <div class="content">
 
-  <!-- DASHBOARD -->
+  <!-- OVERVIEW: bento grid. The Week/Month/Year switch in the titlebar drives
+       the period tile, the bars and the breakdown (overviewRange). -->
   <div class="view active" id="view-dash">
-    <div class="stats-row">
-      <div class="stat-box">
-        <div class="stat-lbl">🔥 Current Streak</div>
-        <div class="stat-val" id="s-streak" style="color:#D85A30">–</div>
-        <div class="stat-sub">consecutive days</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-lbl">⏱ Today</div>
-        <div class="stat-val" id="s-today">–</div>
-        <div class="stat-bar"><div class="stat-bar-fill" id="s-goal-bar"></div></div>
-        <div class="stat-sub" id="s-goal-sub">–</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-lbl">📅 This Week</div>
-        <div class="stat-val" id="s-week">–</div>
-        <div class="stat-sub"><span id="s-week-cmp">since Monday</span> <span id="s-week-trend"></span></div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-lbl">🏆 Best Day</div>
-        <div class="stat-val" id="s-record">–</div>
-        <div class="stat-sub" id="s-record-date">–</div>
-      </div>
-    </div>
-
-    <!-- Auto-track status -->
-    <div class="at-card">
-      <div class="at-dot" id="at-dot"></div>
-      <div class="at-info">
-        <div class="at-status" id="at-status">Auto-track: waiting...</div>
-        <div class="at-detail" id="at-detail">Open a tracked website to start</div>
-      </div>
-      <div class="at-time" id="at-time"></div>
-    </div>
-
-    <div class="sec-hd">Study History · 6 Months</div>
-    <div class="streak-wrap">
-      <div class="streak-inner">
-        <div class="streak-month-row" id="streakMonthRow"></div>
-        <div class="streak-day-grid">
-          <div class="streak-day-label-col" id="streakDayLabels"></div>
-          <div class="streak-weeks-col" id="streakWeeksCol"></div>
+   <div class="bento">
+    <!-- Right now: auto-track state + the manual timer -->
+    <div class="tile s4">
+      <div class="t-hd">Right now<span class="r" id="at-time-wrap"><span class="at-time" id="at-time" style="font-size:13px"></span></span></div>
+      <div class="now-row">
+        <div class="at-dot" id="at-dot"></div>
+        <div class="at-info">
+          <div class="at-status" id="at-status">Auto-track: waiting...</div>
+          <div class="at-detail" id="at-detail">Open a tracked website to start</div>
         </div>
       </div>
-      <div class="streak-legend">
-        <span style="font-size:9px;color:var(--text3)">Less</span>
-        <div class="sl-cell" style="background:var(--bg3)"></div>
-        <div class="sl-cell" style="background:var(--sc1)"></div>
-        <div class="sl-cell" style="background:var(--sc2)"></div>
-        <div class="sl-cell" style="background:var(--sc3)"></div>
-        <div class="sl-cell" style="background:var(--sc4)"></div>
-        <span style="font-size:9px;color:var(--text3)">More</span>
+      <!-- Free-text label, not a picker: the timer exists for study that the
+           auto-tracker can't see at all — a PDF, a paper book, a lecture — so
+           enumerating open browser tabs (the old design) couldn't name most of
+           it. Suggestions come from local data only; nothing is scanned. -->
+      <div class="now-timer">
+        <span class="timer-dig" id="timer-dig">00:00:00</span>
+        <input id="timer-label-in" list="timerSuggest" autocomplete="off"
+               placeholder="Start a timer for offline study… e.g. B1 textbook" onkeydown="if(event.key==='Enter')toggleManualTimer()"/>
+        <datalist id="timerSuggest"></datalist>
+        <button class="btn-primary" id="timer-toggle-btn" onclick="toggleManualTimer()">▶ Start</button>
+      </div>
+      <div class="now-timer-lbl" id="timer-lbl">Manual timer — for anything auto-track can't see. Auto-track pauses while it runs.</div>
+    </div>
+
+    <!-- Period total vs the same point of the previous period -->
+    <div class="tile s2">
+      <div class="t-hd" id="p-title">This week</div>
+      <div class="t-val" id="p-total">–</div>
+      <div class="t-sub"><span id="p-trend"></span> <span id="p-cmp"></span></div>
+      <div class="t-sub" style="margin-top:12px">Goal met <b id="p-goal">–</b></div>
+      <div class="t-sub">Today <b id="s-today">–</b> · <span id="s-goal-sub">–</span></div>
+      <div class="stat-bar"><div class="stat-bar-fill" id="s-goal-bar"></div></div>
+    </div>
+
+    <div class="tile s3">
+      <div class="t-hd"><span id="bars-title">Daily time · this week</span><span class="r"><button class="t-link" onclick="gotoView('history', document.querySelector('.nav[data-view=history]'))">Open in History →</button></span></div>
+      <div class="rbars" id="barChart"></div>
+    </div>
+
+    <div class="tile s3">
+      <div class="t-hd"><span id="dist-title">By subject · this week</span>
+        <span class="r theme-pills" id="distModePills">
+          <button class="theme-pill sel" data-mode="subjects" onclick="setDistMode('subjects')">Subjects</button>
+          <button class="theme-pill" data-mode="items" onclick="setDistMode('items')">Items</button>
+        </span></div>
+      <div id="siteDist"></div>
+    </div>
+
+    <div class="tile s3">
+      <div class="t-hd">Streak<span class="r" style="color:var(--text3)">Best day <b id="s-record" style="color:var(--text);margin:0 3px">–</b><span id="s-record-date">–</span></span></div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px"><span class="t-val">🔥 <span id="s-streak">–</span></span><span class="t-sub">days in a row</span></div>
+      <div class="streak-wrap" style="margin:0;overflow:hidden">
+        <div class="streak-inner">
+          <div class="streak-month-row" id="streakMonthRow"></div>
+          <div class="streak-day-grid">
+            <div class="streak-day-label-col" id="streakDayLabels"></div>
+            <div class="streak-weeks-col" id="streakWeeksCol"></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="sec-hd">Last 7 Days</div>
-    <div class="bar-chart" id="barChart"></div>
-
-    <div class="sec-hd">Focus Heatmap · 8 Weeks</div>
-    <div class="hm-wrap" id="heatmapWrap"></div>
-
-    <div class="sec-hd">
-      <span>Time Breakdown · This Month</span>
-      <div class="theme-pills" id="distModePills" style="text-transform:none;letter-spacing:0;font-weight:400">
-        <button class="theme-pill sel" data-mode="items" onclick="setDistMode('items')">Items</button>
-        <button class="theme-pill" data-mode="subjects" onclick="setDistMode('subjects')">Subjects</button>
-      </div>
-    </div>
-    <div class="site-dist" id="siteDist"></div>
-
-    <div class="sec-hd">Insights</div>
-    <div class="insights-box" id="insightsBox"></div>
-
-    <div class="sec-hd">Level</div>
-    <div class="level-card" id="levelCard">
-      <div class="level-icon" id="levelIcon">🌱</div>
-      <div class="level-info">
-        <div class="level-title" id="levelTitle">–</div>
-        <div class="level-bar-track"><div class="level-bar-fill" id="levelBarFill" style="width:0%"></div></div>
-        <div class="level-sub" id="levelSub">–</div>
-      </div>
+    <div class="tile s3">
+      <div class="t-hd"><span id="ins-title">Insights</span><span class="r"><button class="t-link" onclick="stepInsight(-1)">‹ Prev</button><button class="t-link" onclick="stepInsight(1)">Next ›</button></span></div>
+      <div id="insightsBox"></div>
     </div>
 
-    <div class="sec-hd">Achievements</div>
-    <div class="badge-grid" id="badgeGrid"></div>
+    <div class="tile s6">
+      <div class="t-hd">Focus heatmap · hour × weekday, last 8 weeks</div>
+      <div class="hm-wrap" id="heatmapWrap" style="margin:0"></div>
+    </div>
+
+    <div class="tile s6" id="levelCard">
+      <div class="lvl-row">
+        <div class="level-icon" id="levelIcon">🌱</div>
+        <div class="level-info">
+          <div class="level-title" id="levelTitle">–</div>
+          <div class="level-bar-track"><div class="level-bar-fill" id="levelBarFill" style="width:0%"></div></div>
+          <div class="level-sub" id="levelSub">–</div>
+        </div>
+        <span style="flex:1"></span>
+        <span class="pill" id="nextBadge"></span>
+        <button class="pill" id="badgeToggle" onclick="toggleBadges()">Badges</button>
+      </div>
+      <div class="badge-grid" id="badgeGrid" style="display:none"></div>
+    </div>
+   </div>
   </div>
 
-  <!-- WEBSITES -->
+  <!-- TRACKED APPS -->
   <div class="view" id="view-sites">
-    <!-- Free-text label, not a picker: the timer exists for study that the
-         auto-tracker can't see at all — a PDF, a paper book, a lecture — so
-         enumerating open browser tabs (the old design) couldn't name most of
-         it. Suggestions come from local data only; nothing is scanned. -->
-    <div class="timer-card">
-      <div class="timer-info">
-        <div class="timer-dig" id="timer-dig">00:00:00</div>
-        <div class="timer-lbl" id="timer-lbl">Manual timer — for anything auto-track can't see</div>
-      </div>
-      <div class="timer-btns">
-        <input id="timer-label-in" class="t-sel" list="timerSuggest" autocomplete="off"
-               placeholder="What are you studying?" onkeydown="if(event.key==='Enter')toggleManualTimer()"/>
-        <datalist id="timerSuggest"></datalist>
-        <button class="t-btn" id="timer-toggle-btn" onclick="toggleManualTimer()">▶ Start</button>
-      </div>
-    </div>
-
     <div class="sec-hd">Tracked Websites & Apps</div>
     <!-- App is the default kind: in practice essentially everything tracked
          here is a native app, so starting on Website cost a click every time. -->
@@ -394,11 +497,13 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
       <button class="btn" id="siteCancelBtn" onclick="cancelSiteEdit()" style="display:none">Cancel</button>
     </div>
     <div class="site-cards" id="siteCards"></div>
+  </div>
 
-    <!-- Subjects group tracked items and manual labels for the "Subjects" view
-         of Time Breakdown. Stored as appData.taxonomy — a view over sessions[],
-         nothing here renames stored rows. -->
-    <div class="sec-hd" style="margin-top:22px">Subjects</div>
+  <!-- SUBJECTS: group tracked items and manual labels for the Overview's
+       subject breakdown. Stored as appData.taxonomy — a view over sessions[],
+       nothing here renames stored rows. -->
+  <div class="view" id="view-subjects">
+    <div class="sec-hd">Subjects</div>
     <div class="add-row">
       <input id="subjColorIn" type="color" class="color-pick" value="#7F77DD" title="Color"/>
       <input id="subjNameIn" placeholder="Subject, e.g. Chinese" onkeydown="if(event.key==='Enter')addSubject()"/>
@@ -642,6 +747,7 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
     </div>
   </div>
 </div>
+</div><!-- /main-col -->
 
 <div id="tooltip"></div>
 
@@ -706,13 +812,27 @@ async function init() {
 
   window.api.on('stats-updated', payload => {
     const td = payload.todaySeconds || 0
-    document.getElementById('s-streak').textContent = payload.streak
+    setStreak(payload.streak)
     setTodayStats(td)
     document.getElementById('dbg-today').textContent = secsToHM(td)
     dbgLog('save', `Session saved — today: ${secsToHM(td)}`)
   })
 
   window.api.on('settings-updated', s => { settings = s; goalH = s.goalHours || 3; applySettings() })
+
+  // Ctrl+1…5 → the sidebar pages, in order.
+  const NAV_KEYS = ['dash', 'history', 'subjects', 'sites', 'cfg']
+  document.addEventListener('keydown', e => {
+    if (!e.ctrlKey || e.altKey || e.shiftKey) return
+    const id = NAV_KEYS[+e.key - 1]
+    if (!id) return
+    e.preventDefault()
+    gotoView(id, document.querySelector(`.nav[data-view=${id}]`))
+  })
+  const setDate = () => { document.getElementById('pageDate').textContent = studyNow().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' }) }
+  setDate(); setInterval(setDate, 60000)
+  // The streak calendar shows as many weeks as fit its tile.
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => buildStreak(appData.sessions || []), 150) })
 }
 
 // ── Auto-track UI ─────────────────────────────────────────────
@@ -771,17 +891,19 @@ function dbgLog(type, msg) {
 function clearLog() { debugLog = []; document.getElementById('dbg-log').innerHTML = '' }
 
 // ── Views ─────────────────────────────────────────────────────
+const VIEW_TITLES = { dash:'Overview', history:'History', subjects:'Subjects', sites:'Tracked apps', cfg:'Settings', account:'Account', debug:'Debug' }
 function gotoView(id, el) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'))
   document.getElementById('view-'+id).classList.add('active')
-  // el is absent when a view has no tab of its own (debug, opened from Settings)
-  // — clear every tab highlight instead of leaving a stale one lit.
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+  // el is absent when a view has no nav item of its own (debug, opened from
+  // Settings) — clear every highlight instead of leaving a stale one lit.
+  document.querySelectorAll('.nav').forEach(t => t.classList.remove('active'))
   if (el) el.classList.add('active')
+  document.getElementById('pageTitle').textContent = VIEW_TITLES[id] || ''
+  document.getElementById('rangeSeg').style.display = id === 'dash' ? '' : 'none'
+  if (id === 'subjects') renderSubjects()
   if (id === 'sites') {
     renderSiteCards(appData.sites||[], appData.sessions||[])
-    renderSubjects()
-    refreshTimerSuggestions()
     // Fill the running-app picker on arrival, since 'app' is the default kind
     // and setAddKind() isn't run at startup (it would scan windows too early).
     if (addKind === 'app' && !editingDomain) refreshAppPicker()
@@ -803,6 +925,12 @@ function setTodayStats(td) {
   const pct = Math.min(100, Math.round(td / (goalH*3600) * 100))
   document.getElementById('s-goal-sub').textContent = `goal ${goalH}h · ${pct}%`
   document.getElementById('s-goal-bar').style.width = pct + '%'
+  document.getElementById('side-today').textContent = `${secsToHM(td)} / ${goalH}h`
+  document.getElementById('side-goal-bar').style.width = pct + '%'
+}
+function setStreak(n) {
+  document.getElementById('s-streak').textContent = n || 0
+  document.getElementById('side-streak').textContent = n || 0
 }
 
 // Single source of truth for "this week" — the Monday-start calendar week,
@@ -840,13 +968,11 @@ function trendHtml(pct, thisWeek) {
 
 function renderStats(data) {
   const sessions = data.sessions||[]
-  document.getElementById('s-streak').textContent = data.streak||0
+  setStreak(data.streak)
   setTodayStats(data.todaySeconds||0)
 
-  const { byDate, thisWeek, lastWeek, pct } = weekTotals(sessions)
-  document.getElementById('s-week').textContent = secsToHM(thisWeek)
-  document.getElementById('s-week-cmp').textContent = lastWeek > 0 ? `vs ${secsToHM(lastWeek)} last week` : 'since Monday'
-  document.getElementById('s-week-trend').innerHTML = trendHtml(pct, thisWeek)
+  const { byDate } = weekTotals(sessions)
+  renderPeriod(sessions)
 
   const entries=Object.entries(byDate)
   if(entries.length){
@@ -870,7 +996,10 @@ function buildStreak(sessions) {
   const WEEKDAY_SHORT=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
   const byDate={}
   sessions.forEach(s=>{byDate[s.date]=(byDate[s.date]||0)+s.seconds})
-  const WEEKS=26, today=studyNow(), totalDays=WEEKS*7
+  // As many weeks as fit the tile (it is half the Overview's width).
+  const tile=document.getElementById('streakWeeksCol').closest('.tile')
+  const avail=tile ? tile.clientWidth-32-26 : 26*16
+  const WEEKS=Math.max(8,Math.min(26,Math.floor((avail+3)/16))), today=studyNow(), totalDays=WEEKS*7
   const days=[]
   for(let i=totalDays-1;i>=0;i--){
     const d=new Date(today); d.setDate(today.getDate()-i)
@@ -928,27 +1057,79 @@ function buildStreak(sessions) {
   })
 }
 
-// ── Bar chart ─────────────────────────────────────────────────
-function buildBarChart(sessions) {
-  const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
-  const today=studyNow(), data=[]
-  for(let i=6;i>=0;i--){
-    const d=new Date(today); d.setDate(today.getDate()-i)
-    const ds=dateStr(d)
-    const secs=sessions.filter(s=>s.date===ds).reduce((a,s)=>a+s.seconds,0)
-    data.push({lbl:DAYS[d.getDay()],secs})
+// ── Overview range (Week / Month / Year in the titlebar) ──────
+// Drives the period tile, the bars and the breakdown. Ranges are calendar
+// periods anchored on studyNow(); the comparison is against the same elapsed
+// part of the previous period (Mon–Wed vs Mon–Wed), like weekTotals().
+let overviewRange = 'week'
+function setOverviewRange(r) {
+  overviewRange = r
+  document.querySelectorAll('#rangeSeg button').forEach(b => b.classList.toggle('sel', b.dataset.range === r))
+  const ss = appData.sessions || []
+  renderPeriod(ss); buildBarChart(ss); buildSiteDist(appData.sites || [], ss)
+}
+function periodRange(r = overviewRange) {
+  const t = studyNow(), Y = t.getFullYear(), M = t.getMonth(), D = t.getDate()
+  const k = (y, m, d) => dateStr(new Date(y, m, d))
+  if (r === 'year') return { from: k(Y,0,1), to: k(Y,11,31), today: dateStr(t), prevFrom: k(Y-1,0,1), prevTo: k(Y-1,M,D), name: 'year' }
+  if (r === 'month') {
+    const prevLast = new Date(Y, M, 0).getDate()
+    return { from: k(Y,M,1), to: k(Y,M+1,0), today: dateStr(t), prevFrom: k(Y,M-1,1), prevTo: k(Y,M-1,Math.min(D, prevLast)), name: 'month' }
   }
-  const maxS=Math.max(...data.map(d=>d.secs),1)
-  const wrap=document.getElementById('barChart'); wrap.innerHTML=''
-  data.forEach(d=>{
-    const col=document.createElement('div'); col.className='bar-col'
-    const vl=document.createElement('div'); vl.className='bar-val'; vl.textContent=d.secs>0?secsToHM(d.secs):'–'
-    const fill=document.createElement('div'); fill.className='bar-fill'
-    fill.style.height=(d.secs===0?3:Math.max(6,Math.round(d.secs/maxS*72)))+'px'
-    fill.style.background=d.secs>=goalH*3600?'var(--sc3)':d.secs>0?'var(--sc1)':'var(--bg3)'
-    const lb=document.createElement('div'); lb.className='bar-lbl'; lb.textContent=d.lbl
-    col.appendChild(vl);col.appendChild(fill);col.appendChild(lb); wrap.appendChild(col)
-  })
+  const mon = D - ((t.getDay() + 6) % 7)
+  return { from: k(Y,M,mon), to: k(Y,M,mon+6), today: dateStr(t), prevFrom: k(Y,M,mon-7), prevTo: k(Y,M,D-7), name: 'week' }
+}
+function sumByDate(sessions) { const m = {}; (sessions || []).forEach(s => { m[s.date] = (m[s.date] || 0) + s.seconds }); return m }
+
+function renderPeriod(sessions) {
+  const p = periodRange(), by = sumByDate(sessions)
+  let total = 0, prev = 0, hit = 0, days = 0
+  const first = (sessions || []).reduce((a, s) => !a || s.date < a ? s.date : a, null)
+  for (const [d, v] of Object.entries(by)) {
+    if (d >= p.from && d <= p.today) total += v
+    if (d >= p.prevFrom && d <= p.prevTo) prev += v
+  }
+  // Goal-met days count only elapsed days since the first record.
+  eachDay(first && first > p.from ? first : p.from, p.today, d => { days++; if ((by[d] || 0) >= goalH * 3600) hit++ })
+  const pct = prev > 0 ? Math.round((total - prev) / prev * 100) : null
+  document.getElementById('p-title').textContent = `This ${p.name}`
+  document.getElementById('p-total').textContent = total ? secsToHM(total) : '0m'
+  document.getElementById('p-trend').innerHTML = prev > 0 ? trendHtml(pct, total) : ''
+  document.getElementById('p-cmp').textContent = prev > 0 ? `vs ${secsToHM(prev)} at this point last ${p.name}` : `nothing to compare with last ${p.name}`
+  document.getElementById('p-goal').textContent = `${hit} of ${days} day${days === 1 ? '' : 's'}`
+}
+
+// One bar per day (week, month) or per month (year), with a dashed goal line.
+function buildBarChart(sessions) {
+  const p = periodRange(), by = sumByDate(sessions), goal = goalH * 3600
+  const bars = []
+  if (p.name === 'year') {
+    const Y = +p.from.slice(0, 4)
+    for (let m = 0; m < 12; m++) {
+      const key = `${Y}-${String(m + 1).padStart(2, '0')}`
+      const secs = Object.entries(by).reduce((a, [d, v]) => d.startsWith(key) ? a + v : a, 0)
+      const dim = new Date(Y, m + 1, 0).getDate()
+      bars.push({ lbl: new Date(Y, m, 1).toLocaleDateString('en-US', { month: 'short' }), tip: new Date(Y, m, 1).toLocaleDateString('en-US', { month: 'long' }),
+        secs, met: secs >= goal * dim, today: p.today.startsWith(key), future: key > p.today.slice(0, 7) })
+    }
+  } else {
+    eachDay(p.from, p.to, (d, dt) => {
+      const many = p.name === 'month'
+      bars.push({ lbl: many ? (dt.getDate() === 1 || dt.getDate() % 5 === 0 ? String(dt.getDate()) : '') : dt.toLocaleDateString('en-US', { weekday: 'short' }),
+        tip: shortDate(d), secs: by[d] || 0, met: (by[d] || 0) >= goal, today: d === p.today, future: d > p.today })
+    })
+  }
+  const H = 80, showGoal = p.name !== 'year'
+  const scale = Math.max(1, ...bars.map(b => b.secs), showGoal ? goal : 0)
+  const showVals = bars.length <= 7
+  const wrap = document.getElementById('barChart')
+  wrap.style.gap = bars.length > 12 ? '2px' : '6px'
+  wrap.innerHTML = (showGoal ? `<div class="goal" style="bottom:${17 + Math.round(goal / scale * H)}px"><span>goal ${goalH}h</span></div>` : '') +
+    bars.map(b => `<div class="rbar ${b.today ? 'today' : ''} ${b.future ? 'future' : ''}" title="${escapeHtml(b.tip)} · ${b.secs ? secsToHM(b.secs) : 'no study'}">
+      ${showVals ? `<span class="v">${b.secs ? secsToHM(b.secs) : ''}</span>` : ''}
+      <div class="f" style="height:${b.secs ? Math.max(4, Math.round(b.secs / scale * H)) : 3}px;background:${b.today ? 'var(--accent)' : b.met ? 'var(--sc3)' : b.secs ? 'var(--sc2)' : 'var(--bg3)'}"></div>
+      <span class="l">${escapeHtml(b.lbl)}</span></div>`).join('')
+  document.getElementById('bars-title').textContent = p.name === 'year' ? 'Monthly time · this year' : `Daily time · this ${p.name}`
 }
 
 // ── Focus heatmap ─────────────────────────────────────────────
@@ -1028,7 +1209,7 @@ function colorForDomain(domain) {
 
 // `domain` is a storage key, not a label — app entries are stored as
 // "app:<process>". Anything user-facing goes through these so the Insights
-// text matches the names shown in Time Breakdown and the Tracking tab
+// text matches the names shown in the Overview breakdown and Tracked apps
 // (Insights used to print the raw "app:anki" next to a globe icon).
 // Falls back to a de-prefixed key for domains no longer in the tracked list,
 // which still have history and must stay readable.
@@ -1062,46 +1243,57 @@ function subjectOf(domain) {
   return t.subjects.find(s => s.id === id) || null
 }
 
-let distMode = 'items'   // Time Breakdown grouping: 'items' | 'subjects'
+let distMode = 'subjects'   // Overview breakdown grouping: 'subjects' | 'items'
 function setDistMode(mode) {
   distMode = mode
   document.querySelectorAll('#distModePills .theme-pill').forEach(p => p.classList.toggle('sel', p.dataset.mode === mode))
   buildSiteDist(appData.sites || [], appData.sessions || [])
 }
 
-function buildSiteDist(sites,sessions) {
-  const thisMonth=monthStr(studyNow())
-  const monthRows = sessions.filter(s=>s.date.startsWith(thisMonth))
-  const el=document.getElementById('siteDist'); el.innerHTML=''
+// Donut + legend for the selected range. Subjects mode falls back to items
+// until subjects exist, and calls out a big unassigned item, since that is
+// what makes "Unassigned" dominate the chart.
+function buildSiteDist(sites, sessions) {
+  const p = periodRange()
+  const rows = sessions.filter(s => s.date >= p.from && s.date <= p.today)
+  const el = document.getElementById('siteDist')
+  const useSubj = distMode === 'subjects' && taxonomy().subjects.length > 0
+  document.getElementById('dist-title').textContent = `${useSubj ? 'By subject' : 'By item'} · this ${p.name}`
+  const byItem = {}
+  rows.forEach(s => { const k = canonDomain(s.domain); byItem[k] = (byItem[k] || 0) + s.seconds })
+  const total = Object.values(byItem).reduce((a, v) => a + v, 0)
+  if (!total) { el.innerHTML = `<div class="t-sub" style="padding:30px 0;text-align:center">Nothing recorded this ${p.name} yet.</div>`; return }
 
-  if (distMode === 'subjects') {
-    const bySubj = {}
-    monthRows.forEach(s => { const k = subjectOf(s.domain)?.id || ''; bySubj[k] = (bySubj[k] || 0) + s.seconds })
-    const total = Object.values(bySubj).reduce((a,v)=>a+v,0) || 1
-    const rows = taxonomy().subjects.map(s => ({ name: s.name, color: s.color, secs: bySubj[s.id] || 0 }))
-    if (bySubj['']) rows.push({ name: 'Unassigned', color: '#888888', secs: bySubj[''] })
-    rows.sort((a,b) => b.secs - a.secs)
-    rows.forEach(r => { el.innerHTML += distRowHtml(r.name, r.color, r.secs, Math.round(r.secs/total*100)) })
-    if (!taxonomy().subjects.length) el.innerHTML += '<span style="font-size:12px;color:var(--text3)">No subjects yet — create them in the Tracking tab.</span>'
-    return
+  let groups
+  if (useSubj) {
+    const g = {}
+    Object.entries(byItem).forEach(([k, v]) => {
+      const sj = subjectOf(k), id = sj ? sj.id : ''
+      if (!g[id]) g[id] = { name: sj ? sj.name : 'Unassigned', color: sj ? sj.color : '#7d7d82', secs: 0 }
+      g[id].secs += v
+    })
+    groups = Object.values(g)
+  } else {
+    groups = Object.entries(byItem).map(([k, v]) => ({ name: siteLabel(k), color: subjectOf(k)?.color || (sites.find(s => s.domain === k)?.color) || colorForDomain(k), secs: v }))
   }
-
-  const bySite={}
-  monthRows.forEach(s=>{const k=canonDomain(s.domain);bySite[k]=(bySite[k]||0)+s.seconds})
-  // Show every domain that has sessions this month, not just ones already
-  // added to the Websites tab — manual-timer sessions on a one-off site
-  // would otherwise never show up here.
-  const known = new Set(sites.map(s=>s.domain))
-  const rows = [...sites]
-  Object.keys(bySite).forEach(domain => {
-    if (!known.has(domain)) rows.push({ name: domain, domain, color: colorForDomain(domain) })
-  })
-  const totalSecs=Object.values(bySite).reduce((a,v)=>a+v,0)||1
-  rows.forEach(site=>{
-    const secs=bySite[site.domain]||0
-    el.innerHTML+=distRowHtml(site.name, site.color, secs, Math.round(secs/totalSecs*100))
-  })
-  if(!rows.length) el.innerHTML='<span style="font-size:12px;color:var(--text3)">No websites added yet.</span>'
+  groups.sort((a, b) => b.secs - a.secs)
+  if (groups.length > 5) {
+    const rest = groups.splice(4)
+    groups.push({ name: `Other (${rest.length})`, color: '#5a5a5f', secs: rest.reduce((a, r) => a + r.secs, 0) })
+  }
+  let acc = 0
+  const stops = groups.map(g => { const a = acc; acc += g.secs / total * 360; return `${g.color} ${a}deg ${acc}deg` }).join(',')
+  let warn = ''
+  if (useSubj) {
+    const un = Object.entries(byItem).filter(([k]) => !subjectOf(k)).sort((a, b) => b[1] - a[1])[0]
+    if (un && un[1] / total >= 0.2) warn = `<div class="t-warn">⚠ <span><b>${escapeHtml(siteLabel(un[0]))}</b> has no subject (${Math.round(un[1] / total * 100)}% of this ${p.name})</span><button class="t-link" onclick="gotoView('subjects', document.querySelector('.nav[data-view=subjects]'))">Assign →</button></div>`
+  } else if (distMode === 'subjects') {
+    warn = `<div class="t-warn">No subjects yet<button class="t-link" onclick="gotoView('subjects', document.querySelector('.nav[data-view=subjects]'))">Create →</button></div>`
+  }
+  el.innerHTML = `<div class="donut-wrap">
+      <div class="donut" style="background:conic-gradient(${stops})"><b>${secsToHM(total)}</b></div>
+      <div class="legend">${groups.map(g => `<div><span class="lg-sw" style="background:${g.color}"></span><span class="nm">${escapeHtml(g.name)}</span><b>${secsToHM(g.secs)}</b><span class="pc">${Math.round(g.secs / total * 100)}%</span></div>`).join('')}</div>
+    </div>${warn}`
 }
 
 function distRowHtml(name, color, secs, pct) {
@@ -1269,10 +1461,22 @@ function buildInsights(sessions) {
     if (parts.length && !redundant) rows.push({ ic:'📚', text:`This month by subject: ${parts.join(' · ')}.` })
   }
 
-  box.innerHTML = rows.length
-    ? rows.map(r => `<div class="insight-row"><span class="ic">${r.ic}</span><span>${r.text}</span></div>`).join('')
-    : '<span style="font-size:12px;color:var(--text3)">Not enough data to analyze yet.</span>'
+  insightRows = rows
+  insightIdx = Math.min(insightIdx, Math.max(0, rows.length - 1))
+  renderInsight()
 }
+// One insight at a time in the Overview tile; ‹ › and the dots page through.
+let insightRows = [], insightIdx = 0
+function renderInsight() {
+  const box = document.getElementById('insightsBox')
+  const n = insightRows.length
+  document.getElementById('ins-title').textContent = n ? `Insight ${insightIdx + 1} of ${n}` : 'Insights'
+  if (!n) { box.innerHTML = '<span style="font-size:12px;color:var(--text3)">Not enough data to analyze yet.</span>'; return }
+  const r = insightRows[insightIdx]
+  box.innerHTML = `<div class="ins-body"><span class="ic">${r.ic}</span><div>${r.text}</div></div>
+    <div class="pager">${insightRows.map((_, i) => `<i class="${i === insightIdx ? 'on' : ''}" onclick="insightIdx=${i};renderInsight()"></i>`).join('')}</div>`
+}
+function stepInsight(d) { if (!insightRows.length) return; insightIdx = (insightIdx + d + insightRows.length) % insightRows.length; renderInsight() }
 
 // ── Achievements (Level + Badges) ───────────────────────────────
 // Data + computation live in achievements.js (shared with sticky.html's
@@ -1284,6 +1488,7 @@ async function buildLevel(sessions) {
   const { current, next } = computeLevel(hours)
 
   document.getElementById('levelTitle').textContent = `Level ${current.lvl} — ${current.title}`
+  document.getElementById('side-lvl').textContent = `Lv ${current.lvl}`
   const fill = document.getElementById('levelBarFill')
   const sub  = document.getElementById('levelSub')
   if (!next) {
@@ -1317,12 +1522,27 @@ async function buildBadges(sessions) {
     </div>`
   }).join('')
 
+  const earned = states.filter(b => b.earned).length
+  // Closest locked badge by progress, not list order (500h at 155h is further off than a 100-day streak at 55).
+  const next = states.filter(b => !b.earned).sort((a, b) => b.value / b.threshold - a.value / a.threshold)[0]
+  document.getElementById('badgeToggle').textContent = `${earned} / ${states.length} badges ${grid.style.display === 'none' ? '▾' : '▴'}`
+  const nb = document.getElementById('nextBadge')
+  nb.style.display = next ? '' : 'none'
+  if (next) nb.textContent = `Next badge · ${next.label} (${Math.floor(next.value)}/${next.threshold})`
+
   states.forEach(async b => {
     const src = await resolveAchievementIcon(b.id)
     if (!src) return
     const el = document.getElementById(`badge-icon-${b.id}`)
     if (el) el.innerHTML = `<img src="${src}" alt="">`
   })
+}
+
+function toggleBadges() {
+  const g = document.getElementById('badgeGrid')
+  g.style.display = g.style.display === 'none' ? 'grid' : 'none'
+  const t = document.getElementById('badgeToggle')
+  t.textContent = t.textContent.replace(/[▾▴]$/, g.style.display === 'none' ? '▾' : '▴')
 }
 
 // ── Manual timer ──────────────────────────────────────────────
@@ -1379,7 +1599,8 @@ function renderManualState(s) {
     document.getElementById('timer-dig').textContent = fmtClock(s.seconds)
     if (document.activeElement !== input) input.value = s.label
     input.disabled = true
-    btn.textContent = '⏹ Stop'; btn.className = 't-btn stop'
+    btn.textContent = '⏹ Stop'; btn.className = 'btn-primary stop'
+    document.getElementById('timer-dig').classList.add('on')
     // Surfacing idle live is the whole point — a forgotten timer looks
     // exactly like reading, until you can see how much of it was idle.
     lbl.textContent = s.idleSeconds > 60
@@ -1387,7 +1608,8 @@ function renderManualState(s) {
       : `${s.label} · studying`
   } else {
     input.disabled = false
-    btn.textContent = '▶ Start'; btn.className = 't-btn'
+    btn.textContent = '▶ Start'; btn.className = 'btn-primary'
+    document.getElementById('timer-dig').classList.remove('on')
   }
 }
 
@@ -1429,7 +1651,7 @@ async function toggleManualTimer() {
     dbgLog('manual',`Manual timer stopped — saving ${secsToHM(keep)}`)
     document.getElementById('timer-lbl').textContent=`Saved ${secsToHM(keep)}`
     window.api.logSession({domain,seconds:keep,manual:true}).then(payload=>{
-      document.getElementById('s-streak').textContent=payload.streak
+      setStreak(payload.streak)
       setTodayStats(payload.todaySeconds)
       document.getElementById('dbg-today').textContent=secsToHM(payload.todaySeconds)
       // logSession merged the row in the main process; pull the updated set
@@ -1449,8 +1671,12 @@ async function toggleManualTimer() {
 
 // ── Sites ─────────────────────────────────────────────────────
 function renderSiteCards(sites,sessions) {
-  const today=todayStr(), todayBySite={}
-  sessions.filter(s=>s.date===today).forEach(s=>{todayBySite[s.domain]=(todayBySite[s.domain]||0)+s.seconds})
+  const today=todayStr(), todayBySite={}, allBySite={}
+  sessions.forEach(s=>{
+    const k=canonDomain(s.domain)
+    allBySite[k]=(allBySite[k]||0)+s.seconds
+    if(s.date===today) todayBySite[k]=(todayBySite[k]||0)+s.seconds
+  })
   const el=document.getElementById('siteCards'); el.innerHTML=''
   sites.forEach(s=>{
     const secs=todayBySite[s.domain]||0
@@ -1461,7 +1687,7 @@ function renderSiteCards(sites,sessions) {
         <div class="sc-name">${isApp?'🖥️ ':''}${escapeHtml(s.name)}</div>
         <div class="sc-dom">${escapeHtml(isApp ? s.process : s.domain)}</div>
       </div>
-      <span class="sc-time">${secs>0?secsToHM(secs)+' today':'No sessions yet'}</span>
+      <span class="sc-time">${secs>0?secsToHM(secs)+' today':allBySite[s.domain]?'none today':'No sessions yet'}${allBySite[s.domain]?` · ${secsToHM(allBySite[s.domain])} total`:''}</span>
       <button class="del-btn" data-domain="${escapeHtml(s.domain)}" onclick="startEditSite(this.dataset.domain)" title="Edit">✎</button>
       <button class="del-btn" data-domain="${escapeHtml(s.domain)}" onclick="removeSite(this.dataset.domain)" title="Remove">✕</button>
     </div>`
@@ -1473,7 +1699,7 @@ function renderSiteCards(sites,sessions) {
 // domain keyword). Defaults to 'app' — see the kindToggle markup. The initial
 // show/hide state is baked into that markup rather than calling setAddKind()
 // at startup, because setAddKind('app') kicks off a PowerShell scan of running
-// windows; that's deferred until the Tracking tab is actually opened.
+// windows; that's deferred until the Tracked apps page is actually opened.
 let addKind = 'app'
 
 function setAddKind(kind) {
@@ -2184,29 +2410,36 @@ async function syncWithCloud(uid) {
     buildInsights(mergedSessions)
     buildLevel(mergedSessions)
     buildBadges(mergedSessions)
-    if (document.getElementById('view-sites').classList.contains('active')) {
-      renderSiteCards(mergedSites, mergedSessions)
-      // Don't rebuild the lists under an open dropdown every 30s.
-      if (!document.activeElement?.closest?.('#assignList')) renderSubjects()
-    }
+    if (document.getElementById('view-sites').classList.contains('active')) renderSiteCards(mergedSites, mergedSessions)
+    // Don't rebuild the lists under an open dropdown every 30s.
+    if (document.getElementById('view-subjects').classList.contains('active') && !document.activeElement?.closest?.('#assignList')) renderSubjects()
 
     const lbl = document.getElementById('acc-sync-lbl')
     if (lbl) lbl.textContent = 'Synced at ' + new Date().toLocaleTimeString()
+    const devices = new Set(mergedSessions.map(s => s.device).filter(Boolean)).size
+    setSideSync('on', `Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${devices} device${devices === 1 ? '' : 's'}`)
   } catch (e) {
     const lbl = document.getElementById('acc-sync-lbl')
     if (lbl) lbl.textContent = 'Sync error: ' + (e.message || e)
+    setSideSync('err', 'Sync error — see Account')
   } finally {
     syncing = false
   }
 }
 
+function setSideSync(state, text) {
+  document.getElementById('side-sync-dot').className = 'dot ' + (state || '')
+  document.getElementById('side-sync').textContent = text
+}
 function setAccMsg(msg) { const el = document.getElementById('acc-msg'); if (el) el.textContent = msg || '' }
 
 onAuthStateChanged(auth, user => {
   document.getElementById('acc-logged-out').style.display = user ? 'none' : ''
   document.getElementById('acc-logged-in').style.display  = user ? '' : 'none'
   if (autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null }
+  if (!user) setSideSync('', 'Not signed in · sync off')
   if (user) {
+    setSideSync('', 'Syncing…')
     document.getElementById('acc-email-lbl').textContent = user.email
     syncWithCloud(user.uid)
     autoSyncInterval = setInterval(() => syncWithCloud(user.uid), 30000)

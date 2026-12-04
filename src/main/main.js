@@ -169,7 +169,7 @@ function send(win, channel, data) {
 
 function createMainWindow() {
   mainWin = new BrowserWindow({
-    width: 860, height: 620, minWidth: 720, minHeight: 520,
+    width: 1080, height: 760, minWidth: 880, minHeight: 560,
     frame: false, backgroundColor: '#1c1c1e',
     // Packaged builds get this from the .exe's own resource (electron-builder
     // embeds win.icon), but under `npm start` the process IS electron.exe, so

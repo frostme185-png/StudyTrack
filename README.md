@@ -76,9 +76,9 @@ Installed copies auto-check GitHub Releases on launch and silently download newe
 
 - **Auto-track** — websites (by domain keyword in window title) and native apps (by process name, e.g. `claude`, `anki`) you add to the tracked list. Visits shorter than 30 seconds are ignored.
 - **Manual timer** — for study the app can't observe at all: a PDF, a paper textbook, a lecture. Type what you're working on and start; suggestions come from labels you've used before and your tracked items. Typing the name of something already tracked logs against that same item rather than creating a duplicate. Auto-track pauses while it runs, so time is never counted twice.
-- **Subjects** — group tracked items and manual labels into subjects (e.g. Chinese = Anki + "B1" practice) from the Tracking tab, and merge manual labels that are the same thing spelled differently. Both are a view over your history: nothing stored is rewritten, and a merge can be undone.
+- **Subjects** — group tracked items and manual labels into subjects (e.g. Chinese = Anki + "B1" practice) on the Subjects page, and merge manual labels that are the same thing spelled differently. Both are a view over your history: nothing stored is rewritten, and a merge can be undone.
 - **Study day** — the day ends at a configurable hour (default 4:00), so studying past midnight counts toward the evening it belongs to.
-- **Dashboard** — streak calendar (6 months), last-7-days chart, focus heatmap (hour × weekday), time breakdown by item or by subject, and auto-generated insights: week-over-week trend, goal hit-rate, best weekday, peak focus window, month-over-month habit shift, top item, and split by subject.
+- **Overview** — one screen with what's being tracked right now and the manual timer, this week/month/year against the same point last period, daily bars with a goal line, a breakdown donut by subject or item, streak calendar, focus heatmap (hour × weekday), level and badges, and auto-generated insights: week-over-week trend, goal hit-rate, best weekday, peak focus window, month-over-month habit shift, top item, and split by subject.
 - **History** — a day log where you can correct a session's duration, delete one, or add study time you forgot to record; and reports for any range (this/last week or month, last 30 days, this year, all time, custom) with totals, active and goal-met days, a breakdown by subject or item, and a daily or weekly chart.
 - **Level & Badges** — 21-rank level and 10 one-time badges derived from your existing hours/streak data, no extra tracking. Non-punitive: a level never drops and a badge never gets revoked. Ships with a full icon set in `assets/badges/`; drop in your own art to replace it.
 - **Personalization** — separate streak and accent colours (7 each), Default/Glass dashboard theme, macOS or Windows window controls, and 6 widget themes (Minimal/Gradient/Glass/Neon/Solid/Mono).
@@ -119,7 +119,7 @@ StudyTrack/
 │   │   ├── main.js                    ← Electron main process: tracking, IPC, auto-update, notifications
 │   │   └── preload.js                 ← Secure bridge main ↔ renderer
 │   └── renderer/
-│       ├── index.html                 ← Main window UI (Dashboard, Tracking, Settings, Account — Debug lives inside Settings)
+│       ├── index.html                 ← Main window UI (sidebar: Overview, History, Subjects, Tracked apps, Settings; Account and Debug off the sidebar/Settings)
 │       ├── sticky.html                ← Floating widget
 │       ├── shared.js                  ← Date/clock helpers + accent palette, loaded by both renderers
 │       ├── achievements.js            ← Level/Badges data + logic, loaded by both renderers
