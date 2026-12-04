@@ -357,7 +357,6 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 
   <!-- WEBSITES -->
   <div class="view" id="view-sites">
-    <!-- Manual timer — for one-off sites/tabs you don't want to add to the tracked list below -->
     <!-- Free-text label, not a picker: the timer exists for study that the
          auto-tracker can't see at all — a PDF, a paper book, a lecture — so
          enumerating open browser tabs (the old design) couldn't name most of
@@ -591,7 +590,7 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 <script src="achievements.js"></script>
 <script>
 let appData = null, settings = {}, goalH = 3
-let manualRunning = false, manualSecs = 0, manualInterval = null, manualDomain = null
+let manualRunning = false
 let debugLog = []
 let editingDomain = null            // domain currently being edited in the Websites tab, or null
 
@@ -735,9 +734,6 @@ function secsToHM(s) {
   const h=Math.floor(s/3600),m=Math.floor(s%3600/60)
   return h>0?`${h}h ${m}m`:`${m}m`
 }
-// Local calendar date — must match main.js's todayStr() exactly, or "today"
-// totals desync around the UTC day-boundary (toISOString is UTC-based).
-
 // ── Stats ─────────────────────────────────────────────────────
 // Single place that renders "today vs goal" (number, % text, progress bar) —
 // four event sources update it: initial load, 1s auto-track ticks,
@@ -1058,9 +1054,8 @@ function distRowHtml(name, color, secs, pct) {
 }
 
 // ── Insights ──────────────────────────────────────────────────
-// Self-serve analytics for personal use: trend vs last week, which weekday
-// you tend to study most, and which site dominates this month. All derived
-// from sessions[] already in memory — no extra tracking needed.
+// Self-serve analytics derived from sessions[] already in memory, no extra
+// tracking. The rules behind each line are listed under "Insights" in CLAUDE.md.
 function buildInsights(sessions) {
   const box = document.getElementById('insightsBox')
   if (!box) return
@@ -1267,9 +1262,8 @@ async function buildBadges(sessions, streak) {
 }
 
 // ── Manual timer ──────────────────────────────────────────────
-// Dropdown lists currently-open browser tabs/windows that are NOT already
-// covered by an auto-tracked site (those track themselves automatically).
-// Use this for one-off sites you study on but don't want to add permanently.
+// For study auto-track can't see (a PDF, a paper book, a lecture): a free-text
+// label, timed by the main process. See "Manual timer" in CLAUDE.md.
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 }
@@ -1318,7 +1312,6 @@ function renderManualState(s) {
   const lbl   = document.getElementById('timer-lbl')
   manualRunning = !!s.running
   if (s.running) {
-    manualSecs = s.seconds
     document.getElementById('timer-dig').textContent = fmtClock(s.seconds)
     if (document.activeElement !== input) input.value = s.label
     input.disabled = true
@@ -1329,7 +1322,6 @@ function renderManualState(s) {
       ? `${s.label} · studying · idle ${secsToHM(s.idleSeconds)}`
       : `${s.label} · studying`
   } else {
-    manualSecs = 0
     input.disabled = false
     btn.textContent = '▶ Start'; btn.className = 't-btn'
   }

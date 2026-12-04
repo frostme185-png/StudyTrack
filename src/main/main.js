@@ -765,10 +765,69 @@ function checkDailyReminder() {
 const LOGIN_ITEM_NAME = 'com.studytrack.app'
 const LEGACY_LOGIN_ITEM_NAMES = ['electron.app.StudyTrack']
 
+// Packaged Windows builds start at logon through a scheduled task, not the Run
+// key. The exe is requireAdministrator (see package.json), and with UAC on,
+// Windows silently skips Run-key entries that need elevation at logon, so the
+// app never started on machines with UAC enabled and did on ones without it.
+// A logon task with HighestAvailable starts it elevated with no prompt.
+const STARTUP_TASK = 'StudyTrack'
+
+function xmlEsc(s) { return String(s).replace(/[<>&'"]/g, c => ({ '<':'&lt;', '>':'&gt;', '&':'&amp;', "'":'&apos;', '"':'&quot;' }[c])) }
+
+function startupTaskXml(exe, user) {
+  // ExecutionTimeLimit PT0S: the default (72h) would kill a long-running app.
+  // Battery flags off: the defaults skip the task, or stop it, off AC power.
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts StudyTrack when you sign in.</Description></RegistrationInfo>
+  <Triggers>
+    <LogonTrigger><Enabled>true</Enabled><UserId>${xmlEsc(user)}</UserId><Delay>PT10S</Delay></LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><UserId>${xmlEsc(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>${xmlEsc(exe)}</Command></Exec></Actions>
+</Task>`
+}
+
+function setStartupTask(enabled) {
+  const runKey = on => app.setLoginItemSettings({ openAtLogin: on, name: LOGIN_ITEM_NAME, path: process.execPath })
+  if (!enabled) {
+    execFile('schtasks', ['/Delete', '/F', '/TN', STARTUP_TASK], { windowsHide: true }, () => {})
+    return
+  }
+  const user = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+  const file = path.join(app.getPath('temp'), 'studytrack_task.xml')
+  try {
+    // schtasks reads task XML as UTF-16 LE with a BOM.
+    fs.writeFileSync(file, Buffer.from('﻿' + startupTaskXml(process.execPath, user), 'utf16le'))
+  } catch { runKey(true); return }
+  execFile('schtasks', ['/Create', '/F', '/TN', STARTUP_TASK, '/XML', file], { windowsHide: true }, err => {
+    fs.unlink(file, () => {})
+    // Without the task, the Run key is still better than nothing: it works
+    // wherever UAC is off.
+    if (err) runKey(true)
+  })
+}
+
 function syncLoginItem(enabled) {
   if (process.platform === 'win32') {
     LEGACY_LOGIN_ITEM_NAMES.forEach(name =>
       app.setLoginItemSettings({ openAtLogin: false, name, path: process.execPath }))
+  }
+  if (process.platform === 'win32' && app.isPackaged) {
+    // The Run entry goes either way: where UAC is off it would start a second
+    // copy alongside the task, and where UAC is on it never worked.
+    app.setLoginItemSettings({ openAtLogin: false, name: LOGIN_ITEM_NAME, path: process.execPath })
+    setStartupTask(enabled)
+    return
   }
   // Unpackaged (npm start / electron .), process.execPath is the generic
   // electron.exe — without passing this app's path as an arg, Windows would

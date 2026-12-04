@@ -4,7 +4,7 @@ Context for Claude Code when working in this repo. This is a personal-use deskto
 
 ## What this is
 
-StudyTrack — Electron desktop app (Windows only) that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, floating widget, manual timer, and optional cloud sync across devices.
+StudyTrack — Electron desktop app (Windows only) that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, subjects, floating widget, manual timer, and optional cloud sync across devices.
 
 No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, plain Node in the main process.
 
@@ -24,9 +24,12 @@ No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, p
 {
   sites: [{ name, color, domain, kind?, process? }],
   sessions: [{ domain, seconds, manual, date, device, hours? }],
+  deletedSites: [{ domain, deletedAt }], deletedSessions: [{ key, deletedAt }],
+  taxonomy: { subjects, assign, aliases, updatedAt },   // see "Subjects and label merges"
+  activeManual: { label, domain, accumSecs, idleSecs } | null,   // crash net, local only
   settings: { goalHours, autoTrack, idlePause, notifications, reminderHour,
-              streakColor, accentColor, dashTheme, titlebarStyle, showSticky,
-              widgetTheme, startOnBoot, deviceId, ... }
+              dayStartHour, streakColor, accentColor, dashTheme, titlebarStyle,
+              showSticky, widgetTheme, startOnBoot, deviceId, ... }
 }
 ```
 
@@ -88,6 +91,9 @@ Self-serve analytics built from `sessions[]` already in memory — no extra trac
 - **Peak focus window** — best contiguous 3-hour block in the `hours` buckets, wrapping past midnight. Its share is measured against *bucketed* time, not all-time, because rows predating the `hours` field carry none and would deflate every percentage. Stays silent below 25% (a flat spread gives 3/24 ≈ 13%, so anything near that is a maximum picked out of noise, not a finding).
 - **Habit shift** — biggest month-over-month move in one item's *share* of the month; share rather than raw seconds, so a busier month doesn't read as a change in what you're doing. Needs ≥30 min in both months and a ≥15-point move. Shares are zero-sum within a month, so a riser always has a mirror-image faller tied with it — ties break toward the riser, which is the more useful sentence ("Anki is new and already 66%" over the same fact told backwards).
 - **Top item this month** — % share of this month's total time.
+- **By subject** — top three subjects' share of this month. Only once subjects exist, and skipped when it would just restate the top-item line (one subject holding only that item).
+
+Every per-item grouping here (habit shift, top item) runs through `canonDomain()`, so merged labels count as one item.
 
 **User-facing text must go through `siteLabel()` / `siteIcon()`, never the raw `domain`.** `domain` is a storage key (`app:anki`); Insights used to print that verbatim beside a globe icon while the Time Breakdown right above it showed "Anki". Both helpers fall back sensibly for domains no longer in the tracked list, which still own history.
 
@@ -121,9 +127,11 @@ Data + pure computation live in `src/renderer/achievements.js`, loaded by both p
 - `npm run build` → `electron-builder`, produces `dist/StudyTrack Setup x.x.x.exe`.
 - **Requires Windows Developer Mode enabled** (Settings → Privacy & security → For developers) — without it, `electron-builder`'s winCodeSign extraction fails on symlink creation (non-admin accounts can't create symlinks otherwise).
 - `assets/icon.ico` must exist (256×256) or the build fails outright.
+- **`src/renderer/firebase-config.js` must exist before any release build.** It's gitignored, so a fresh clone lacks it, and the build still succeeds without it — shipping a release where cloud sync silently fails on every device that auto-updates. Copy it from a previous install's `resources/app.asar` (`npx asar extract-file`) if the original is gone.
 - Auto-update: `electron-updater`, checks GitHub Releases (`build.publish` in package.json points at `frostme185-png/StudyTrack`). Only active when `app.isPackaged` — never fires under `npm start`. To ship an update: bump `version` in package.json, then `npm run release` (needs `GH_TOKEN` env var) or manually upload the `dist/` artifacts to a new GitHub Release.
 - `build.publish.releaseType: "release"` is set so `npm run release` auto-publishes instead of leaving a draft — electron-builder's GitHub provider defaults to `draft: true`, and `electron-updater` ignores draft/prerelease releases entirely, so a forgotten unpublished draft silently breaks auto-update for every other device until someone notices and clicks Publish on GitHub manually.
 - `requestedExecutionLevel: requireAdministrator` is intentional — reading other processes' window titles needs it.
+- **Launch at startup is a scheduled task, not the Run key** (packaged Windows builds, `setStartupTask()` in main.js). With UAC on, Windows silently skips Run-key entries that need elevation at logon, so the Run key only ever worked on machines with UAC off. The task (`StudyTrack`, logon trigger, `HighestAvailable`) starts it elevated with no prompt. `ExecutionTimeLimit PT0S` and the battery flags are required: the task defaults kill the app after 72h and skip it off AC power. `syncLoginItem()` removes the Run entries (current and legacy names) so a UAC-off machine doesn't start two copies; it falls back to the Run key only if `schtasks` fails.
 
 ## Known environment quirks (not code bugs)
 
