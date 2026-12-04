@@ -614,7 +614,7 @@ async function init() {
   buildSiteDist(appData.sites || [], appData.sessions || [])
   buildInsights(appData.sessions || [])
   buildLevel(appData.sessions || [])
-  buildBadges(appData.sessions || [], appData.streak || 0)
+  buildBadges(appData.sessions || [])
   refreshTimerSuggestions()
   // A timer may already be running in the main process — started before this
   // window opened, or while it sat hidden in the tray.
@@ -1240,10 +1240,14 @@ async function buildLevel(sessions) {
   iconEl.innerHTML = src ? `<img src="${src}" alt="">` : '🌱'
 }
 
-async function buildBadges(sessions, streak) {
+async function buildBadges(sessions) {
   const grid = document.getElementById('badgeGrid')
   if (!grid) return
-  const states = computeBadgeStates(sessions, streak, goalH * 3600)
+  const states = computeBadgeStates(sessions, goalH * 3600, appData.earnedBadges || {})
+  // Record new ones so they stay earned (see computeBadgeStates). Only the
+  // dashboard records; the widget just reads.
+  const fresh = states.filter(b => b.newlyEarned).map(b => b.id)
+  if (fresh.length) appData.earnedBadges = await window.api.recordBadges(fresh)
 
   grid.innerHTML = states.map(b => {
     const fallback = BADGE_FALLBACK_EMOJI[b.kind] || '🏅'
@@ -1398,8 +1402,8 @@ function renderSiteCards(sites,sessions) {
         <div class="sc-dom">${escapeHtml(isApp ? s.process : s.domain)}</div>
       </div>
       <span class="sc-time">${secs>0?secsToHM(secs)+' today':'No sessions yet'}</span>
-      <button class="del-btn" onclick="startEditSite('${s.domain}')" title="Edit">✎</button>
-      <button class="del-btn" onclick="removeSite('${s.domain}')" title="Remove">✕</button>
+      <button class="del-btn" data-domain="${escapeHtml(s.domain)}" onclick="startEditSite(this.dataset.domain)" title="Edit">✎</button>
+      <button class="del-btn" data-domain="${escapeHtml(s.domain)}" onclick="removeSite(this.dataset.domain)" title="Remove">✕</button>
     </div>`
   })
   if(!sites.length) el.innerHTML='<span style="font-size:12px;color:var(--text3)">No websites/apps yet. Add one above!</span>'
@@ -1832,20 +1836,24 @@ async function syncWithCloud(uid) {
     // whole-object last-writer-wins is enough — no per-field merge.
     const localTax = fresh.taxonomy || { updatedAt: 0 }
     const mergedTaxonomy = (cloud.taxonomy?.updatedAt || 0) > (localTax.updatedAt || 0) ? cloud.taxonomy : localTax
+    // Earned badges: union, earliest date wins — same rule as main.js's mergeEarnedBadges().
+    const mergedBadges = { ...(fresh.earnedBadges || {}) }
+    for (const [id, t] of Object.entries(cloud.earnedBadges || {})) if (!mergedBadges[id] || t < mergedBadges[id]) mergedBadges[id] = t
 
     await setDoc(ref, {
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
-      taxonomy: mergedTaxonomy,
+      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges,
       updatedAt: Date.now(),
     })
 
     const stats = await window.api.applySyncedData({
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
-      taxonomy: mergedTaxonomy,
+      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges,
     })
     appData.taxonomy = mergedTaxonomy
+    appData.earnedBadges = mergedBadges
     appData.sites = mergedSites
     appData.sessions = mergedSessions
     appData.deletedSites = mergedDeletedSites
@@ -1859,7 +1867,7 @@ async function syncWithCloud(uid) {
     buildSiteDist(mergedSites, mergedSessions)
     buildInsights(mergedSessions)
     buildLevel(mergedSessions)
-    buildBadges(mergedSessions, appData.streak || 0)
+    buildBadges(mergedSessions)
     if (document.getElementById('view-sites').classList.contains('active')) {
       renderSiteCards(mergedSites, mergedSessions)
       // Don't rebuild the lists under an open dropdown every 30s.

@@ -206,6 +206,7 @@ let autoLabel     = 'Waiting for activity...'   // what the auto-tracker would s
 let isIdleNow     = false
 let celebratedDate = null   // date string already celebrated with confetti, or null
 let allSessions   = []   // full sessions[], for Level icon + badge strip (achievements.js)
+let earnedBadges  = {}   // badges already recorded as earned (see computeBadgeStates)
 let currentStreak = 0
 let badgesOpen    = false
 
@@ -264,7 +265,7 @@ async function refreshAchievements() {
   const levelSrc = await resolveAchievementIcon(`level-${current.lvl}`)
   iconEl.innerHTML = levelSrc ? `<img src="${levelSrc}" alt="">` : '🌱'
 
-  const states = computeBadgeStates(allSessions, currentStreak, goalSecs)
+  const states = computeBadgeStates(allSessions, goalSecs, earnedBadges)
   const row = document.getElementById('badgeStripRow')
   row.innerHTML = states.map(b => {
     const fallback = BADGE_FALLBACK_EMOJI[b.kind] || '🏅'
@@ -390,6 +391,7 @@ window.api.on('stats-updated', async p => {
   currentStreak = p.streak ?? currentStreak
   const data = await window.api.getData()
   allSessions = data.sessions || []
+  earnedBadges = data.earnedBadges || {}
   refreshAchievements()
 })
 
@@ -425,6 +427,7 @@ async function init() {
   setDayStartHour(data.settings?.dayStartHour)
   savedSecs   = data.todaySeconds || 0
   allSessions = data.sessions || []
+  earnedBadges = data.earnedBadges || {}
   currentStreak = data.streak || 0
   applyPersonalization(data.settings)
   // A manual timer may already be running — started before this widget was

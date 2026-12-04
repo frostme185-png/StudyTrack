@@ -104,9 +104,28 @@ function hasPerfectWeek(secsByDate, goalSecs) {
   return false
 }
 
-// Returns BADGES with an `earned` boolean attached, based on sessions/streak/
-// goal data already in memory on the caller's side — no extra tracking.
-function computeBadgeStates(sessions, streak, goalSecs) {
+// Longest run of consecutive study days anywhere in history. Streak badges
+// read this, not the current streak: they used to read the current one, so a
+// single missed day re-locked "30-Day Streak" after it had been earned.
+function longestStreak(secsByDate) {
+  const dates = Object.keys(secsByDate).filter(d => secsByDate[d] > 0).sort()
+  let best = 0, run = 0, prev = null
+  for (const ds of dates) {
+    const [y, m, d] = ds.split('-').map(Number)
+    const t = new Date(y, m - 1, d)
+    run = prev && Math.round((t - prev) / 86400000) === 1 ? run + 1 : 1
+    if (run > best) best = run
+    prev = t
+  }
+  return best
+}
+
+// Returns BADGES with an `earned` boolean attached, based on sessions/goal
+// data already in memory on the caller's side — no extra tracking.
+// `recorded` ({badgeId: earnedAt}, persisted in data.json and synced) keeps a
+// badge earned once it has been: Perfect Week depends on the current goal, so
+// raising the goal would otherwise take it away again.
+function computeBadgeStates(sessions, goalSecs, recorded = {}) {
   const totalHours = sessions.reduce((a, s) => a + s.seconds, 0) / 3600
 
   const domainsByDate = {}, secsByDate = {}
@@ -120,11 +139,14 @@ function computeBadgeStates(sessions, streak, goalSecs) {
 
   const VALUE_BY_KIND = {
     hours: totalHours,
-    streak: streak,
+    streak: longestStreak(secsByDate),
     sessions: sessions.length,
     multisite: maxSitesInADay,
     perfectweek: perfectWeek,
   }
 
-  return BADGES.map(b => ({ ...b, earned: VALUE_BY_KIND[b.kind] >= b.threshold }))
+  return BADGES.map(b => {
+    const reached = VALUE_BY_KIND[b.kind] >= b.threshold
+    return { ...b, earned: reached || !!recorded[b.id], newlyEarned: reached && !recorded[b.id] }
+  })
 }

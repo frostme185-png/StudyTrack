@@ -53,6 +53,16 @@ let appData = loadData()
 if (!Array.isArray(appData.deletedSites)) appData.deletedSites = []
 if (!Array.isArray(appData.deletedSessions)) appData.deletedSessions = []
 appData.taxonomy = normalizeTaxonomy(appData.taxonomy)
+// { badgeId: earnedAt } — once earned, kept (see computeBadgeStates()).
+if (!appData.earnedBadges || typeof appData.earnedBadges !== 'object') appData.earnedBadges = {}
+
+// Union of two earned-badge maps, keeping the earliest date for each badge,
+// so a badge earned on any device stays earned on all of them.
+function mergeEarnedBadges(a, b) {
+  const out = { ...(a || {}) }
+  for (const [id, t] of Object.entries(b || {})) if (!out[id] || t < out[id]) out[id] = t
+  return out
+}
 
 // Subjects and label merges are a view over sessions[], never a rewrite of it:
 //  - subjects: [{ id, name, color }]
@@ -940,7 +950,15 @@ ipcMain.handle('save-taxonomy', (_, t) => {
   return appData.taxonomy
 })
 
-ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy }) => {
+ipcMain.handle('record-badges', (_, ids) => {
+  const now = Date.now()
+  ;(ids || []).forEach(id => { if (!appData.earnedBadges[id]) appData.earnedBadges[id] = now })
+  saveData(appData)
+  return appData.earnedBadges
+})
+
+ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy, earnedBadges }) => {
+  if (earnedBadges) appData.earnedBadges = mergeEarnedBadges(appData.earnedBadges, earnedBadges)
   if (taxonomy && (Number(taxonomy.updatedAt) || 0) > appData.taxonomy.updatedAt) appData.taxonomy = normalizeTaxonomy(taxonomy)
   if (Array.isArray(deletedSites)) appData.deletedSites = deletedSites
   if (Array.isArray(deletedSessions)) appData.deletedSessions = deletedSessions

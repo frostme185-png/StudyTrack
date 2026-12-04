@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   updateSite:   (domain, site) => ipcRenderer.invoke('update-site', { domain, site }),
   applySyncedData: (data) => ipcRenderer.invoke('apply-synced-data', data),
   saveTaxonomy: (t)      => ipcRenderer.invoke('save-taxonomy', t),
+  recordBadges: (ids)    => ipcRenderer.invoke('record-badges', ids),
 
   minimize:    () => ipcRenderer.send('window-minimize'),
   maximize:    () => ipcRenderer.send('window-maximize'),
