@@ -171,7 +171,8 @@ Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron lo
 
 ## Status (2026-12-04)
 
-- Latest release: **v1.5.1** (sidebar + bento Overview, History tab, typography tokens). `main` is ahead of it with commit `66ba81d` (Unicode window titles, Report chart label/baseline fix) — next release would be 1.5.2.
+- Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3.
+- `npm run release` must run from the repo (`C:\Users\Admin\StudyTrack`), not the install folder (`%LOCALAPPDATA%\Programs\StudyTrack`), which has no real `package.json`.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
 
 ## Conventions
