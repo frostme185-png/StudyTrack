@@ -1268,18 +1268,26 @@ function buildSiteDist(sites, sessions) {
     const g = {}
     Object.entries(byItem).forEach(([k, v]) => {
       const sj = subjectOf(k), id = sj ? sj.id : ''
-      if (!g[id]) g[id] = { name: sj ? sj.name : 'Unassigned', color: sj ? sj.color : '#7d7d82', secs: 0 }
+      if (!g[id]) g[id] = { name: sj ? sj.name : 'Unassigned', neutral: !sj, secs: 0 }
       g[id].secs += v
     })
     groups = Object.values(g)
   } else {
-    groups = Object.entries(byItem).map(([k, v]) => ({ name: siteLabel(k), color: subjectOf(k)?.color || (sites.find(s => s.domain === k)?.color) || colorForDomain(k), secs: v }))
+    groups = Object.entries(byItem).map(([k, v]) => ({ name: siteLabel(k), secs: v }))
   }
   groups.sort((a, b) => b.secs - a.secs)
   if (groups.length > 5) {
     const rest = groups.splice(4)
-    groups.push({ name: `Other (${rest.length})`, color: '#5a5a5f', secs: rest.reduce((a, r) => a + r.secs, 0) })
+    groups.push({ name: `Other (${rest.length})`, neutral: true, secs: rest.reduce((a, r) => a + r.secs, 0) })
   }
+  // Colours follow the app's colour theme (Settings → Streak colour, the
+  // --sc1..4 ramp), ordered so neighbouring slices contrast, rather than each
+  // subject's own colour — subjects created with the default colour all came
+  // out the same purple, so the donut was one solid ring. Unassigned/Other
+  // stay neutral grey.
+  const RAMP = ['var(--sc3)', 'var(--sc1)', 'var(--sc4)', 'var(--sc2)']
+  let ri = 0
+  groups.forEach(g => { g.color = g.neutral ? 'var(--text3)' : RAMP[ri++ % RAMP.length] })
   let acc = 0
   const stops = groups.map(g => { const a = acc; acc += g.secs / total * 360; return `${g.color} ${a}deg ${acc}deg` }).join(',')
   let warn = ''
