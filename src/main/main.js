@@ -40,6 +40,26 @@ function saveData(d) {
 let appData = loadData()
 if (!Array.isArray(appData.deletedSites)) appData.deletedSites = []
 if (!Array.isArray(appData.deletedSessions)) appData.deletedSessions = []
+appData.taxonomy = normalizeTaxonomy(appData.taxonomy)
+
+// Subjects and label merges are a view over sessions[], never a rewrite of it:
+//  - subjects: [{ id, name, color }]
+//  - assign:   { <domain key>: <subject id> } — tracked items and manual labels alike
+//  - aliases:  { <manual label>: <label it was merged into> }
+// Rewriting stored rows to merge labels would need a tombstone per old row and
+// fresh rows owned by other devices, which those devices would never adopt
+// (apply-synced-data only takes other devices' rows, and their own copy keeps
+// the old name). An alias map is reversible and syncs as one small object,
+// last writer wins on updatedAt.
+function normalizeTaxonomy(t) {
+  t = t && typeof t === 'object' ? t : {}
+  return {
+    subjects: Array.isArray(t.subjects) ? t.subjects : [],
+    assign:   t.assign  && typeof t.assign  === 'object' ? t.assign  : {},
+    aliases:  t.aliases && typeof t.aliases === 'object' ? t.aliases : {},
+    updatedAt: Number(t.updatedAt) || 0,
+  }
+}
 
 // Stable per-install id so cloud-synced sessions can be tagged by the device
 // that recorded them. Without this, merging two devices' sessions by
@@ -400,6 +420,10 @@ let lastFlushTime     = Date.now()
 let trackInterval     = null
 
 const FLUSH_MS = 30_000   // save to disk every 30s
+// Shorter focus visits are discarded: alt-tabbing through a tracked app to
+// copy something isn't study, and those blips were leaving day rows of a few
+// seconds that cluttered every breakdown.
+const MIN_VISIT_SECS = 30
 
 function startTracking() {
   if (trackInterval) return
@@ -499,6 +523,18 @@ function tick() {
   //    seconds as idle as well.
   tickManual(idleSecs)
 
+  // Auto-track stands down while a manual timer runs. Both used to count at
+  // once — a manual "B1" hour with Claude open beside it logged up to 2h in a
+  // single clock hour — so totals were inflated by the overlap.
+  if (manualTimer) {
+    if (autoCurrentDomain) flushAutoSession('manual')
+    awayTicks = 0
+    const p = { domain: null, pausedForManual: true, isIdle: false }
+    send(mainWin,   'auto-track-update', p)
+    send(stickyWin, 'auto-track-update', p)
+    return
+  }
+
   if (tickBusy) return   // previous PowerShell call hasn't returned yet — skip this beat
   const isIdle = appData.settings.idlePause && idleSecs > 300
 
@@ -552,6 +588,7 @@ function onTitleResolved(info) {
     send(mainWin,   'idle-state', false)
     return
   }
+  if (manualTimer) return   // lookup was in flight when the manual timer started
 
   // ── match against tracked sites/apps ──
   const matched = matchSite(info)
@@ -594,7 +631,7 @@ function onTitleResolved(info) {
     send(stickyWin, 'auto-track-update', payload)  // ← sticky gets every tick
 
     // periodic flush: write progress to disk WITHOUT resetting the session timer
-    if (Date.now() - lastFlushTime >= FLUSH_MS) flushAutoSession('periodic', false)
+    if (Date.now() - lastFlushTime >= FLUSH_MS && autoAccumSecs >= MIN_VISIT_SECS) flushAutoSession('periodic', false)
 
   } else {
     // genuinely not on a study site (grace period exhausted)
@@ -610,7 +647,11 @@ function onTitleResolved(info) {
 // stop=true fully ends the session (switch/leave/idle/quit) and resets the session timer.
 // stop=false is a periodic checkpoint write — keeps autoCurrentDomain/autoAccumSecs running.
 function flushAutoSession(reason, stop = true) {
-  if (autoCurrentDomain && todayLiveExtra >= 2) {
+  if (autoCurrentDomain && autoAccumSecs < MIN_VISIT_SECS) {
+    // A visit this short never reached disk (the periodic flush waits for
+    // MIN_VISIT_SECS), so all of todayLiveExtra is this visit: drop it.
+    if (stop) { todayLiveExtra = 0; liveHours = {} }
+  } else if (autoCurrentDomain && todayLiveExtra >= 2) {
     addOrMergeSession(autoCurrentDomain, todayLiveExtra, false, liveHours)
     saveData(appData)
     lastFlushTime  = Date.now()
@@ -632,8 +673,18 @@ function flushAutoSession(reason, stop = true) {
 // local midnight minus the timezone offset — e.g. 7-8am for UTC+7/+8 —
 // causing today's total to suddenly drop sessions logged just before that
 // moment, then "catch up" as new ones land under the now-current date key).
+// The study day ends at settings.dayStartHour, not midnight: a session that
+// runs from 23:00 to 01:00 belongs to one evening. Splitting it at 00:00 put
+// the tail on the next day, so one late night counted toward two days' streak
+// and goal. Mirrors normDayStartHour()/studyNow() in shared.js.
+const DEFAULT_DAY_START_HOUR = 4
+function dayStartHour() {
+  const h = appData.settings.dayStartHour
+  return Number.isInteger(h) && h >= 0 && h <= 6 ? h : DEFAULT_DAY_START_HOUR
+}
 function todayStr() {
   const d = new Date()
+  d.setHours(d.getHours() - dayStartHour())
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 }
 function todaySeconds() {
@@ -705,6 +756,32 @@ function checkDailyReminder() {
   n.show()
 }
 
+// ── Start on boot ─────────────────────────────────────────────
+// On Windows the Run-key value name defaults to the AppUserModelId. Before
+// 1.1.3 that was Electron's implicit "electron.app.StudyTrack"; setting it to
+// com.studytrack.app made later toggles write a second value while the old
+// one stayed behind, so the app launched twice at login. Pin the name so a
+// future id change can't do that again, and remove the legacy value.
+const LOGIN_ITEM_NAME = 'com.studytrack.app'
+const LEGACY_LOGIN_ITEM_NAMES = ['electron.app.StudyTrack']
+
+function syncLoginItem(enabled) {
+  if (process.platform === 'win32') {
+    LEGACY_LOGIN_ITEM_NAMES.forEach(name =>
+      app.setLoginItemSettings({ openAtLogin: false, name, path: process.execPath }))
+  }
+  // Unpackaged (npm start / electron .), process.execPath is the generic
+  // electron.exe — without passing this app's path as an arg, Windows would
+  // launch a blank Electron shell on login instead of StudyTrack. Packaged
+  // builds don't need this since execPath already points at StudyTrack.exe.
+  app.setLoginItemSettings({
+    openAtLogin: enabled,
+    name: LOGIN_ITEM_NAME,
+    path: process.execPath,
+    args: app.isPackaged ? [] : [app.getAppPath()],
+  })
+}
+
 // ── IPC ───────────────────────────────────────────────────────
 ipcMain.handle('get-data', () => ({
   ...appData,
@@ -720,15 +797,7 @@ ipcMain.handle('save-settings', (_, s) => {
   appData.settings = s; saveData(appData); rebuildTrayMenu()
   if (!!s.showSticky !== !!stickyWasEnabled) setStickyEnabled(!!s.showSticky)
   send(stickyWin, 'settings-updated', s)
-  // Unpackaged (npm start / electron .), process.execPath is the generic
-  // electron.exe — without passing this app's path as an arg, Windows would
-  // launch a blank Electron shell on login instead of StudyTrack. Packaged
-  // builds don't need this since execPath already points at StudyTrack.exe.
-  app.setLoginItemSettings({
-    openAtLogin: !!s.startOnBoot,
-    path: process.execPath,
-    args: app.isPackaged ? [] : [app.getAppPath()],
-  })
+  syncLoginItem(!!s.startOnBoot)
   if (!s.autoTrack) flushAutoSession('settings-off')
   return true
 })
@@ -794,7 +863,14 @@ ipcMain.handle('update-site', (_, { domain, site }) => {
 // synced set; this device's own rows stay whatever main.js currently has.
 const isOwnRow = s => !s.device || s.device === DEVICE_ID
 
-ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions }) => {
+ipcMain.handle('save-taxonomy', (_, t) => {
+  appData.taxonomy = { ...normalizeTaxonomy(t), updatedAt: Date.now() }
+  saveData(appData)
+  return appData.taxonomy
+})
+
+ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy }) => {
+  if (taxonomy && (Number(taxonomy.updatedAt) || 0) > appData.taxonomy.updatedAt) appData.taxonomy = normalizeTaxonomy(taxonomy)
   if (Array.isArray(deletedSites)) appData.deletedSites = deletedSites
   if (Array.isArray(deletedSessions)) appData.deletedSessions = deletedSessions
   if (Array.isArray(sites)) {
@@ -914,6 +990,9 @@ app.whenReady().then(() => {
   // notifications — the daily reminder — render with a generic icon instead
   // of ours.
   if (process.platform === 'win32') app.setAppUserModelId('com.studytrack.app')
+  // Clears the duplicate entry left by older versions on existing installs.
+  // Packaged only, so a dev run never points the login item at electron.exe.
+  if (app.isPackaged) syncLoginItem(!!appData.settings.startOnBoot)
   recoverManualSession()
   createMainWindow()
   if (appData.settings.showSticky) createStickyWindow()

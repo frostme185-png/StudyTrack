@@ -10,7 +10,17 @@
 function dateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 }
-function todayStr() { return dateStr(new Date()) }
+// The study day ends at settings.dayStartHour (0–6), not midnight — see
+// todayStr() in main.js, which this must match. Each page calls
+// setDayStartHour() whenever it (re)applies settings. Anything that anchors on
+// "today" (week window, calendar, last 7 days) starts from studyNow(), so at
+// 01:00 the dashboard still shows the evening that hasn't ended yet.
+const DEFAULT_DAY_START_HOUR = 4
+let dayStartHour = DEFAULT_DAY_START_HOUR
+function normDayStartHour(h) { return Number.isInteger(h) && h >= 0 && h <= 6 ? h : DEFAULT_DAY_START_HOUR }
+function setDayStartHour(h) { dayStartHour = normDayStartHour(h) }
+function studyNow() { const d = new Date(); d.setHours(d.getHours() - dayStartHour); return d }
+function todayStr() { return dateStr(studyNow()) }
 function monthStr(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}` }
 
 // HH:MM:SS for the running clocks. Clamped at zero: the widget's total is

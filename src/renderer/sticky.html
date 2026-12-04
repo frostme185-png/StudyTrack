@@ -367,7 +367,7 @@ window.api.on('auto-track-update', p => {
       liveAutoSecs = 0
     }
     isTracking = false
-    autoLabel = 'No study site in focus'
+    autoLabel = p.pausedForManual ? 'Auto-track paused' : 'No study site in focus'
   }
   updateStatusRow()
   refreshUI()
@@ -406,6 +406,7 @@ window.api.on('idle-state', isIdle => {
 
 window.api.on('settings-updated', s => {
   goalSecs = (s.goalHours || 3) * 3600
+  setDayStartHour(s.dayStartHour)
   applyPersonalization(s)
   refreshUI()
 })
@@ -421,6 +422,7 @@ document.addEventListener('mouseup', () => window.api.stickyDragEnd())
 async function init() {
   const data  = await window.api.getData()
   goalSecs    = (data.settings?.goalHours || 3) * 3600
+  setDayStartHour(data.settings?.dayStartHour)
   savedSecs   = data.todaySeconds || 0
   allSessions = data.sessions || []
   currentStreak = data.streak || 0

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   getRunningApps: ()     => ipcRenderer.invoke('get-running-apps'),
   updateSite:   (domain, site) => ipcRenderer.invoke('update-site', { domain, site }),
   applySyncedData: (data) => ipcRenderer.invoke('apply-synced-data', data),
+  saveTaxonomy: (t)      => ipcRenderer.invoke('save-taxonomy', t),
 
   minimize:    () => ipcRenderer.send('window-minimize'),
   maximize:    () => ipcRenderer.send('window-maximize'),

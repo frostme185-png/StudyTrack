@@ -329,7 +329,13 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
     <div class="sec-hd">Focus Heatmap · 8 Weeks</div>
     <div class="hm-wrap" id="heatmapWrap"></div>
 
-    <div class="sec-hd">Time Breakdown · This Month</div>
+    <div class="sec-hd">
+      <span>Time Breakdown · This Month</span>
+      <div class="theme-pills" id="distModePills" style="text-transform:none;letter-spacing:0;font-weight:400">
+        <button class="theme-pill sel" data-mode="items" onclick="setDistMode('items')">Items</button>
+        <button class="theme-pill" data-mode="subjects" onclick="setDistMode('subjects')">Subjects</button>
+      </div>
+    </div>
     <div class="site-dist" id="siteDist"></div>
 
     <div class="sec-hd">Insights</div>
@@ -385,6 +391,21 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
       <button class="btn" id="siteCancelBtn" onclick="cancelSiteEdit()" style="display:none">Cancel</button>
     </div>
     <div class="site-cards" id="siteCards"></div>
+
+    <!-- Subjects group tracked items and manual labels for the "Subjects" view
+         of Time Breakdown. Stored as appData.taxonomy — a view over sessions[],
+         nothing here renames stored rows. -->
+    <div class="sec-hd" style="margin-top:22px">Subjects</div>
+    <div class="add-row">
+      <input id="subjColorIn" type="color" class="color-pick" value="#7F77DD" title="Color"/>
+      <input id="subjNameIn" placeholder="Subject, e.g. Chinese" onkeydown="if(event.key==='Enter')addSubject()"/>
+      <button class="btn" onclick="addSubject()">+ Add subject</button>
+    </div>
+    <div class="site-cards" id="subjectCards"></div>
+
+    <div class="sec-hd" style="margin-top:22px">Assign &amp; merge</div>
+    <div class="s-sub" style="margin:-4px 0 10px">Everything with study history. Pick a subject for each; merge manual labels that are the same thing under different spellings.</div>
+    <div class="site-cards" id="assignList"></div>
   </div>
 
   <!-- DEBUG -->
@@ -519,6 +540,10 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
         </div>
       </div>
       <div class="s-row">
+        <div><div class="s-lbl">Day ends at</div><div class="s-sub">Study after midnight counts toward the previous day until this hour</div></div>
+        <select id="day-start-sel" class="t-sel" style="flex:none;min-width:0" onchange="setDayStart(this.value)"></select>
+      </div>
+      <div class="s-row">
         <div><div class="s-lbl">Launch at startup</div></div>
         <button class="tog off" id="tog-boot" onclick="toggleSetting('startOnBoot',this)"><div class="tog-th"></div></button>
       </div>
@@ -568,7 +593,6 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 let appData = null, settings = {}, goalH = 3
 let manualRunning = false, manualSecs = 0, manualInterval = null, manualDomain = null
 let debugLog = []
-let currentAutoTrackedSite = null   // siteName auto-track is currently on, or null — used to warn before starting an overlapping manual session
 let editingDomain = null            // domain currently being edited in the Websites tab, or null
 
 function setMethodLabel(method) {
@@ -603,7 +627,6 @@ async function init() {
 
   // ── Events from main process ──
   window.api.on('auto-track-update', payload => {
-    currentAutoTrackedSite = payload.domain ? payload.siteName : null
     updateAutoTrackUI(payload)
     updateDebugPanel(payload)
   })
@@ -648,6 +671,11 @@ function updateAutoTrackUI(p) {
     time.textContent = secsToHM(p.accumSecs)
     // update today stat live every second
     if (p.todaySecs !== undefined) setTodayStats(p.todaySecs)
+  } else if (p.pausedForManual) {
+    dot.className = 'at-dot idle'
+    status.textContent = 'Auto-track paused — manual timer running'
+    detail.textContent = 'Resumes when you stop the manual timer, so time is never counted twice'
+    time.textContent = ''
   } else {
     dot.className = 'at-dot'
     status.textContent = 'Auto-track: no tracked item in focus'
@@ -694,6 +722,7 @@ function gotoView(id, el) {
   if (el) el.classList.add('active')
   if (id === 'sites') {
     renderSiteCards(appData.sites||[], appData.sessions||[])
+    renderSubjects()
     refreshTimerSuggestions()
     // Fill the running-app picker on arrival, since 'app' is the default kind
     // and setAddKind() isn't run at startup (it would scan windows too early).
@@ -732,7 +761,7 @@ function setTodayStats(td) {
 function weekTotals(sessions) {
   const byDate = {}
   ;(sessions || []).forEach(s => { byDate[s.date] = (byDate[s.date] || 0) + s.seconds })
-  const today = new Date()
+  const today = studyNow()
   const elapsed = (today.getDay() + 6) % 7 + 1   // Mon=1 … Sun=7
   const sumBack = (endOffset, n) => {
     let total = 0
@@ -785,7 +814,7 @@ function buildStreak(sessions) {
   const WEEKDAY_SHORT=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
   const byDate={}
   sessions.forEach(s=>{byDate[s.date]=(byDate[s.date]||0)+s.seconds})
-  const WEEKS=26, today=new Date(), totalDays=WEEKS*7
+  const WEEKS=26, today=studyNow(), totalDays=WEEKS*7
   const days=[]
   for(let i=totalDays-1;i>=0;i--){
     const d=new Date(today); d.setDate(today.getDate()-i)
@@ -846,7 +875,7 @@ function buildStreak(sessions) {
 // ── Bar chart ─────────────────────────────────────────────────
 function buildBarChart(sessions) {
   const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
-  const today=new Date(), data=[]
+  const today=studyNow(), data=[]
   for(let i=6;i>=0;i--){
     const d=new Date(today); d.setDate(today.getDate()-i)
     const ds=dateStr(d)
@@ -874,13 +903,13 @@ function buildBarChart(sessions) {
 function buildHeatmap(sessions) {
   const wrap = document.getElementById('heatmapWrap')
   if (!wrap) return
-  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 55)
+  const cutoff = studyNow(); cutoff.setDate(cutoff.getDate() - 55)
   const cutStr = dateStr(cutoff)
   const grid = Array.from({length: 7}, () => Array(24).fill(0))
   let max = 0
   ;(sessions || []).forEach(s => {
     if (!s.hours || s.date < cutStr) return
-    const dow = new Date(s.date).getDay()
+    const dow = new Date(s.date + 'T00:00:00').getDay()   // bare key parses as UTC
     for (const h in s.hours) {
       const hi = +h
       if (hi < 0 || hi > 23) continue
@@ -956,10 +985,53 @@ function siteIcon(domain) {
   return (s ? s.kind === 'app' : String(domain).startsWith('app:')) ? '🖥️' : '🌐'
 }
 
+// ── Subjects & label merges ───────────────────────────────────
+// appData.taxonomy (see normalizeTaxonomy() in main.js) is a view layer over
+// sessions[]: merged labels and subjects are resolved at read time, stored
+// rows are never renamed. Anything grouping time by item goes through
+// canonDomain(), or a merged label would still show as its own row.
+function taxonomy() {
+  const t = appData?.taxonomy || {}
+  return { subjects: t.subjects || [], assign: t.assign || {}, aliases: t.aliases || {}, updatedAt: t.updatedAt || 0 }
+}
+function canonDomain(domain) {
+  const { aliases } = taxonomy()
+  let d = domain
+  for (let i = 0; i < 10 && aliases[d]; i++) d = aliases[d]   // bounded: a cycle can't hang the UI
+  return d
+}
+function subjectOf(domain) {
+  const t = taxonomy()
+  const id = t.assign[canonDomain(domain)]
+  return t.subjects.find(s => s.id === id) || null
+}
+
+let distMode = 'items'   // Time Breakdown grouping: 'items' | 'subjects'
+function setDistMode(mode) {
+  distMode = mode
+  document.querySelectorAll('#distModePills .theme-pill').forEach(p => p.classList.toggle('sel', p.dataset.mode === mode))
+  buildSiteDist(appData.sites || [], appData.sessions || [])
+}
+
 function buildSiteDist(sites,sessions) {
-  const thisMonth=monthStr(new Date())
+  const thisMonth=monthStr(studyNow())
+  const monthRows = sessions.filter(s=>s.date.startsWith(thisMonth))
+  const el=document.getElementById('siteDist'); el.innerHTML=''
+
+  if (distMode === 'subjects') {
+    const bySubj = {}
+    monthRows.forEach(s => { const k = subjectOf(s.domain)?.id || ''; bySubj[k] = (bySubj[k] || 0) + s.seconds })
+    const total = Object.values(bySubj).reduce((a,v)=>a+v,0) || 1
+    const rows = taxonomy().subjects.map(s => ({ name: s.name, color: s.color, secs: bySubj[s.id] || 0 }))
+    if (bySubj['']) rows.push({ name: 'Unassigned', color: '#888888', secs: bySubj[''] })
+    rows.sort((a,b) => b.secs - a.secs)
+    rows.forEach(r => { el.innerHTML += distRowHtml(r.name, r.color, r.secs, Math.round(r.secs/total*100)) })
+    if (!taxonomy().subjects.length) el.innerHTML += '<span style="font-size:12px;color:var(--text3)">No subjects yet — create them in the Tracking tab.</span>'
+    return
+  }
+
   const bySite={}
-  sessions.filter(s=>s.date.startsWith(thisMonth)).forEach(s=>{bySite[s.domain]=(bySite[s.domain]||0)+s.seconds})
+  monthRows.forEach(s=>{const k=canonDomain(s.domain);bySite[k]=(bySite[k]||0)+s.seconds})
   // Show every domain that has sessions this month, not just ones already
   // added to the Websites tab — manual-timer sessions on a one-off site
   // would otherwise never show up here.
@@ -968,18 +1040,21 @@ function buildSiteDist(sites,sessions) {
   Object.keys(bySite).forEach(domain => {
     if (!known.has(domain)) rows.push({ name: domain, domain, color: colorForDomain(domain) })
   })
-  const el=document.getElementById('siteDist'); el.innerHTML=''
   const totalSecs=Object.values(bySite).reduce((a,v)=>a+v,0)||1
   rows.forEach(site=>{
-    const secs=bySite[site.domain]||0, pct=Math.round(secs/totalSecs*100)
-    el.innerHTML+=`<div class="sd-row">
-      <div class="sd-av" style="background:${site.color}26;color:${site.color}">${escapeHtml((site.name||'?').trim().charAt(0).toUpperCase())}</div>
-      <span class="sd-name">${escapeHtml(site.name)}</span>
-      <div class="sd-track"><div class="sd-bar" style="width:${pct}%;background:${site.color}"></div></div>
-      <span class="sd-time">${secs>0?secsToHM(secs):'–'}</span>
-    </div>`
+    const secs=bySite[site.domain]||0
+    el.innerHTML+=distRowHtml(site.name, site.color, secs, Math.round(secs/totalSecs*100))
   })
   if(!rows.length) el.innerHTML='<span style="font-size:12px;color:var(--text3)">No websites added yet.</span>'
+}
+
+function distRowHtml(name, color, secs, pct) {
+  return `<div class="sd-row">
+      <div class="sd-av" style="background:${color}26;color:${color}">${escapeHtml((name||'?').trim().charAt(0).toUpperCase())}</div>
+      <span class="sd-name">${escapeHtml(name)}</span>
+      <div class="sd-track"><div class="sd-bar" style="width:${pct}%;background:${color}"></div></div>
+      <span class="sd-time">${secs>0?secsToHM(secs):'–'}</span>
+    </div>`
 }
 
 // ── Insights ──────────────────────────────────────────────────
@@ -997,7 +1072,7 @@ function buildInsights(sessions) {
   // Same window as the "This Week" stat box — renderStats() owns the ▲/▼ badge
   // itself, this only phrases the same numbers as a sentence.
   const { byDate, thisWeek: last7, lastWeek: prev7, pct } = weekTotals(sessions)
-  const today = new Date()
+  const today = studyNow()
 
   const rows = []
   if (pct !== null) {
@@ -1079,10 +1154,10 @@ function buildInsights(sessions) {
   // Habit shift — biggest move in one item's share of the month, this month
   // vs last. Compared as a share rather than raw seconds so a month that was
   // simply busier overall doesn't read as a change in *what* you're doing.
-  const thisMonth = monthStr(new Date())
+  const thisMonth = monthStr(today)
   const monthShares = mk => {
     const by = {}; let tot = 0
-    sessions.filter(s => s.date.startsWith(mk)).forEach(s => { by[s.domain] = (by[s.domain] || 0) + s.seconds; tot += s.seconds })
+    sessions.filter(s => s.date.startsWith(mk)).forEach(s => { const k = canonDomain(s.domain); by[k] = (by[k] || 0) + s.seconds; tot += s.seconds })
     return { by, tot }
   }
   const cur = monthShares(thisMonth)
@@ -1121,6 +1196,22 @@ function buildInsights(sessions) {
   if (monthEntries.length) {
     const [topDomain, topSecs] = monthEntries.reduce((a,b) => b[1]>a[1]?b:a)
     rows.push({ ic: siteIcon(topDomain), text:`<b>${escapeHtml(siteLabel(topDomain))}</b> makes up <b>${Math.round(topSecs/cur.tot*100)}%</b> of your study time this month (${secsToHM(topSecs)}).` })
+  }
+
+  // Subject split this month — only once subjects exist, and only when it
+  // says more than the item line above (one item can't be most of a subject
+  // that has several).
+  if (taxonomy().subjects.length && cur.tot > 0) {
+    const bySubj = {}
+    for (const [d, secs] of monthEntries) {
+      const s = subjectOf(d); const k = s ? s.name : null
+      if (k) bySubj[k] = (bySubj[k] || 0) + secs
+    }
+    const ranked = Object.entries(bySubj).sort((a,b) => b[1]-a[1])
+    const topItemSecs = monthEntries.length ? Math.max(...monthEntries.map(e => e[1])) : 0
+    const redundant = ranked.length === 1 && ranked[0][1] === topItemSecs
+    const parts = ranked.slice(0, 3).map(([n, secs]) => `<b>${escapeHtml(n)}</b> ${Math.round(secs/cur.tot*100)}%`)
+    if (parts.length && !redundant) rows.push({ ic:'📚', text:`This month by subject: ${parts.join(' · ')}.` })
   }
 
   box.innerHTML = rows.length
@@ -1191,7 +1282,8 @@ function refreshTimerSuggestions() {
   if (!list) return
   const lastUsed = {}
   ;(appData.sessions || []).forEach(s => {
-    if (s.manual && (!lastUsed[s.domain] || s.date > lastUsed[s.domain])) lastUsed[s.domain] = s.date
+    const k = canonDomain(s.domain)   // a merged-away spelling is never offered again
+    if (s.manual && !k.startsWith('app:') && (!lastUsed[k] || s.date > lastUsed[k])) lastUsed[k] = s.date
   })
   const past = Object.keys(lastUsed).sort((a, b) => lastUsed[b].localeCompare(lastUsed[a]))
   const tracked = (appData.sites || []).map(s => s.name).filter(Boolean)
@@ -1205,11 +1297,16 @@ function refreshTimerSuggestions() {
 // real domain key, not the literal text — otherwise manual time for "Anki"
 // would land under a separate "Anki" bucket beside the auto-tracked
 // "app:anki" one, splitting the same activity across two rows everywhere.
+// Same reasoning for merged labels: typing an old spelling ("B1") logs under
+// the label it was merged into, and a case-only variant of a past label
+// reuses that label instead of starting a third bucket.
 function resolveManualDomain(label) {
   const t = label.trim(), lo = t.toLowerCase()
   const hit = (appData.sites || []).find(s =>
     (s.name || '').toLowerCase() === lo || (s.domain || '').toLowerCase() === lo)
-  return hit ? hit.domain : t
+  if (hit) return hit.domain
+  const past = (appData.sessions || []).find(s => s.manual && s.domain.toLowerCase() === lo)
+  return canonDomain(past ? past.domain : t)
 }
 
 // The clock itself lives in the main process (see main.js) so it survives the
@@ -1244,10 +1341,7 @@ async function toggleManualTimer() {
   if(!manualRunning){
     const label=input.value.trim()
     if(!label){ input.focus(); return }
-    if(currentAutoTrackedSite){
-      const ok = confirm(`Auto-track is currently recording "${currentAutoTrackedSite}". Start a manual timer for something else anyway?`)
-      if(!ok) return
-    }
+    // No overlap prompt needed: main.js pauses auto-track while this runs.
     dbgLog('manual','Manual timer started for '+label)
     renderManualState(await window.api.manualStart({ label, domain: resolveManualDomain(label) }))
   } else {
@@ -1290,6 +1384,7 @@ async function toggleManualTimer() {
         buildSiteDist(appData.sites||[], appData.sessions)
         refreshTimerSuggestions()
         renderSiteCards(appData.sites||[], appData.sessions)
+        renderSubjects()
       })
       dbgLog('save','Session saved — today: '+secsToHM(payload.todaySeconds))
     })
@@ -1396,6 +1491,7 @@ async function addSite() {
   appData.sites=sites
   cancelSiteEdit()
   renderSiteCards(sites,appData.sessions||[])
+  renderSubjects()
   refreshTimerSuggestions()
   buildSiteDist(sites,appData.sessions||[])
 }
@@ -1405,8 +1501,139 @@ async function removeSite(domain) {
   appData.sites=sites
   if (editingDomain === domain) cancelSiteEdit()
   renderSiteCards(sites,appData.sessions||[])
+  renderSubjects()
   refreshTimerSuggestions()
   buildSiteDist(sites,appData.sessions||[])
+}
+
+// ── Subjects UI ───────────────────────────────────────────────
+async function saveTaxonomy(t) {
+  appData.taxonomy = await window.api.saveTaxonomy(t)
+  renderSubjects()
+  buildSiteDist(appData.sites || [], appData.sessions || [])
+  buildInsights(appData.sessions || [])
+  refreshTimerSuggestions()
+}
+
+async function addSubject() {
+  const nameIn = document.getElementById('subjNameIn')
+  const name = nameIn.value.trim()
+  if (!name) { nameIn.focus(); return }
+  const t = taxonomy()
+  if (t.subjects.some(s => s.name.toLowerCase() === name.toLowerCase())) { nameIn.select(); return }
+  const id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  t.subjects = [...t.subjects, { id, name, color: document.getElementById('subjColorIn').value }]
+  nameIn.value = ''
+  await saveTaxonomy(t)
+}
+
+async function removeSubject(id) {
+  const t = taxonomy()
+  const subj = t.subjects.find(s => s.id === id)
+  if (!subj || !confirm(`Delete subject "${subj.name}"? Items assigned to it become unassigned; no study time is removed.`)) return
+  t.subjects = t.subjects.filter(s => s.id !== id)
+  t.assign = Object.fromEntries(Object.entries(t.assign).filter(([, v]) => v !== id))
+  await saveTaxonomy(t)
+}
+
+// Every item with history, after merges, biggest first. Indexed rather than
+// passed through onclick strings: manual labels are free text (quotes, CJK).
+let assignItems = []
+
+function collectAssignItems() {
+  const totals = {}, manualOnly = {}
+  ;(appData.sessions || []).forEach(s => {
+    const k = canonDomain(s.domain)
+    totals[k] = (totals[k] || 0) + s.seconds
+    if (manualOnly[k] === undefined) manualOnly[k] = true
+    if (!s.manual) manualOnly[k] = false
+  })
+  ;(appData.sites || []).forEach(s => { if (totals[s.domain] === undefined) totals[s.domain] = 0 })
+  const tracked = new Set((appData.sites || []).map(s => s.domain))
+  return Object.keys(totals).map(domain => ({
+    domain,
+    secs: totals[domain],
+    // Only free-text labels can be merged away; a tracked item's key is what
+    // auto-track writes to, so aliasing it would hide time still being logged.
+    mergeable: !tracked.has(domain) && !domain.startsWith('app:') && manualOnly[domain] === true,
+    kind: tracked.has(domain) ? ((appData.sites.find(s => s.domain === domain).kind === 'app') ? 'App' : 'Website')
+        : domain.startsWith('app:') ? 'App (no longer tracked)'
+        : manualOnly[domain] ? 'Manual label' : 'Website (no longer tracked)',
+  })).sort((a, b) => b.secs - a.secs)
+}
+
+function renderSubjects() {
+  const t = taxonomy()
+  const subjEl = document.getElementById('subjectCards')
+  if (!subjEl) return
+  const allSecs = {}
+  ;(appData.sessions || []).forEach(s => { const sj = subjectOf(s.domain); if (sj) allSecs[sj.id] = (allSecs[sj.id] || 0) + s.seconds })
+  subjEl.innerHTML = t.subjects.length ? t.subjects.map(s => `<div class="site-card">
+      <div class="sc-av" style="background:${s.color}26;color:${s.color}">${escapeHtml(s.name.charAt(0).toUpperCase())}</div>
+      <div class="sc-info"><div class="sc-name">${escapeHtml(s.name)}</div>
+        <div class="sc-dom">${Object.values(t.assign).filter(v => v === s.id).length} item(s)</div></div>
+      <span class="sc-time">${allSecs[s.id] ? secsToHM(allSecs[s.id]) + ' all-time' : 'No time yet'}</span>
+      <button class="del-btn" onclick="removeSubject('${s.id}')" title="Delete subject">✕</button>
+    </div>`).join('')
+    : '<span style="font-size:12px;color:var(--text3)">No subjects yet. Add one above, then assign items below.</span>'
+
+  assignItems = collectAssignItems()
+  const subjOpts = sel => `<option value="">— No subject —</option>` + t.subjects.map(s =>
+    `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')
+  const listEl = document.getElementById('assignList')
+  listEl.innerHTML = assignItems.map((it, i) => {
+    const sj = subjectOf(it.domain)
+    const color = sj ? sj.color : colorForDomain(it.domain)
+    const mergeSel = it.mergeable
+      ? `<select class="t-sel" style="max-width:150px" onchange="mergeItem(${i}, this.value); this.value=''">
+           <option value="">Merge into…</option>
+           ${assignItems.map((o, j) => j === i ? '' : `<option value="${j}">${escapeHtml(siteLabel(o.domain))}</option>`).join('')}
+         </select>` : ''
+    return `<div class="site-card">
+      <div class="sc-av" style="background:${color}26;color:${color}">${escapeHtml(siteLabel(it.domain).trim().charAt(0).toUpperCase())}</div>
+      <div class="sc-info"><div class="sc-name">${escapeHtml(siteLabel(it.domain))}</div>
+        <div class="sc-dom">${it.kind} · ${it.secs ? secsToHM(it.secs) : 'no time yet'}</div></div>
+      ${mergeSel}
+      <select class="t-sel" style="max-width:150px" onchange="assignItem(${i}, this.value)">${subjOpts(sj?.id)}</select>
+    </div>`
+  }).join('') || '<span style="font-size:12px;color:var(--text3)">No study history yet.</span>'
+
+  const merged = Object.entries(t.aliases)
+  if (merged.length) {
+    listEl.innerHTML += `<div class="s-sub" style="margin-top:6px">Merged labels</div>` + merged.map(([from, to]) =>
+      `<div class="site-card" style="padding:7px 14px">
+        <div class="sc-info"><div class="sc-dom" style="font-size:11px">${escapeHtml(from)} → ${escapeHtml(siteLabel(canonDomain(to)))}</div></div>
+        <button class="btn" style="padding:4px 10px" data-from="${escapeHtml(from)}" onclick="unmergeLabel(this.dataset.from)">Undo</button>
+      </div>`).join('')
+  }
+}
+
+async function assignItem(i, subjectId) {
+  const it = assignItems[i]; if (!it) return
+  const t = taxonomy()
+  const assign = { ...t.assign }
+  if (subjectId) assign[it.domain] = subjectId; else delete assign[it.domain]
+  await saveTaxonomy({ ...t, assign })
+}
+
+async function mergeItem(i, targetIdx) {
+  const from = assignItems[i], to = assignItems[Number(targetIdx)]
+  if (!from || !to || targetIdx === '') return
+  if (!confirm(`Merge "${siteLabel(from.domain)}" into "${siteLabel(to.domain)}"?\n\nIts time will be counted under "${siteLabel(to.domain)}" everywhere. Stored sessions are not changed, so this can be undone.`)) return
+  const t = taxonomy()
+  const aliases = { ...t.aliases, [from.domain]: to.domain }
+  const assign = { ...t.assign }
+  // Keep the subject choice when the target has none yet.
+  if (assign[from.domain] && !assign[to.domain]) assign[to.domain] = assign[from.domain]
+  delete assign[from.domain]
+  await saveTaxonomy({ ...t, aliases, assign })
+}
+
+async function unmergeLabel(from) {
+  const t = taxonomy()
+  const aliases = { ...t.aliases }
+  delete aliases[from]
+  await saveTaxonomy({ ...t, aliases })
 }
 
 // ── Settings ──────────────────────────────────────────────────
@@ -1452,7 +1679,32 @@ function setReminderHour(h) {
   window.api.saveSettings(settings)
 }
 
+function buildDayStartSelect() {
+  const sel = document.getElementById('day-start-sel')
+  sel.innerHTML = [0,1,2,3,4,5,6].map(h => `<option value="${h}">${h === 0 ? 'Midnight' : hourLabel(h)}</option>`).join('')
+  sel.value = dayStartHour
+}
+
+// Every "today"-anchored view shifts with this, and main.js's todayStr()
+// (today total, streak) reads the saved value — so save first, then re-pull.
+// Only new sessions are dated by it; rows already stored keep their date.
+async function setDayStart(h) {
+  setDayStartHour(Number(h))
+  settings.dayStartHour = dayStartHour
+  settings.goalHours = goalH
+  await window.api.saveSettings(settings)
+  appData = await window.api.getData()
+  renderStats(appData)
+  buildStreak(appData.sessions || [])
+  buildBarChart(appData.sessions || [])
+  buildHeatmap(appData.sessions || [])
+  buildSiteDist(appData.sites || [], appData.sessions || [])
+  buildInsights(appData.sessions || [])
+}
+
 function applySettings() {
+  setDayStartHour(settings.dayStartHour)
+  buildDayStartSelect()
   document.getElementById('goalVal').textContent=goalH+'h'
   syncToggle('tog-sticky',settings.showSticky!==false)
   document.getElementById('pinWidgetBtn').classList.toggle('pin-on', settings.showSticky!==false)
@@ -1584,17 +1836,24 @@ async function syncWithCloud(uid) {
     const mergedDeletedSessions = mergeDeletedSessions(fresh.deletedSessions || [], cloud.deletedSessions || [])
     const deadKeys              = new Set(mergedDeletedSessions.map(d => d.key))
     const mergedSessions        = mergeSessions(fresh.sessions || [], cloud.sessions || []).filter(s => !deadKeys.has(sessionKey(s)) && !deadDomains.has(s.domain))
+    // Subjects/merges are one small settings-like object edited by hand, so
+    // whole-object last-writer-wins is enough — no per-field merge.
+    const localTax = fresh.taxonomy || { updatedAt: 0 }
+    const mergedTaxonomy = (cloud.taxonomy?.updatedAt || 0) > (localTax.updatedAt || 0) ? cloud.taxonomy : localTax
 
     await setDoc(ref, {
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
+      taxonomy: mergedTaxonomy,
       updatedAt: Date.now(),
     })
 
     const stats = await window.api.applySyncedData({
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
+      taxonomy: mergedTaxonomy,
     })
+    appData.taxonomy = mergedTaxonomy
     appData.sites = mergedSites
     appData.sessions = mergedSessions
     appData.deletedSites = mergedDeletedSites
@@ -1609,7 +1868,11 @@ async function syncWithCloud(uid) {
     buildInsights(mergedSessions)
     buildLevel(mergedSessions)
     buildBadges(mergedSessions, appData.streak || 0)
-    if (document.getElementById('view-sites').classList.contains('active')) renderSiteCards(mergedSites, mergedSessions)
+    if (document.getElementById('view-sites').classList.contains('active')) {
+      renderSiteCards(mergedSites, mergedSessions)
+      // Don't rebuild the lists under an open dropdown every 30s.
+      if (!document.activeElement?.closest?.('#assignList')) renderSubjects()
+    }
 
     const lbl = document.getElementById('acc-sync-lbl')
     if (lbl) lbl.textContent = 'Synced at ' + new Date().toLocaleTimeString()

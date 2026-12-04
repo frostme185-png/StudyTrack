@@ -50,6 +50,17 @@ All live under Settings → Display and are applied by `applySettings()` in `ind
 - Cross-process string passing uses `\x01` as a field separator (titles/URLs can contain `|`, so plain pipe-delimiting was unsafe). When editing the PowerShell scripts, the separator is written as `` $([char]1) `` — don't try to type a literal control character into a string edit; use `[char]1` in PowerShell or `'\x01'` in JS.
 - Only **two** PowerShell paths remain: `PS_SCRIPT` (foreground window, fallback for the native helper) and `PS_SCRIPT_APPS` (running-app list, runs only when the "Add app" picker opens). A third one used to walk the UI Automation tree to enumerate browser tabs for the manual timer — that's gone, see below.
 
+- **Minimum visit (`MIN_VISIT_SECS`, 30s).** A focus visit shorter than this is discarded when it ends. The periodic flush waits until a visit reaches the minimum, so a short visit never touches disk and `flushAutoSession()` can drop all of `todayLiveExtra` safely. Don't let the periodic flush run before the minimum, or a discarded visit would already be half-written.
+- **Auto-track stands down while a manual timer runs** (the `if (manualTimer)` block in `tick()`, plus a guard in `onTitleResolved()` for a lookup already in flight). Both used to count at once, so a manual hour with Claude open beside it logged up to two hours in one clock hour. The renderers show this as `pausedForManual` on `auto-track-update`.
+
+## Study day boundary
+
+`settings.dayStartHour` (0–6, default 4): the study day ends at that hour, not at midnight, so a 23:00–01:00 session counts toward one evening. `todayStr()` in main.js and `studyNow()`/`todayStr()` in shared.js must agree. Renderer code that anchors on "today" starts from `studyNow()`, never `new Date()`. Only new sessions are dated this way; stored rows keep their date. `hours` buckets keep the real clock hour.
+
+## Subjects and label merges
+
+`appData.taxonomy = { subjects:[{id,name,color}], assign:{domain:subjectId}, aliases:{fromLabel:toLabel}, updatedAt }`, normalized by `normalizeTaxonomy()` in main.js and saved through `save-taxonomy`. It is a **view over `sessions[]`**: merging labels never renames stored rows. A rename would need tombstones plus new rows owned by other devices, and those devices would never adopt them (`apply-synced-data` only takes other devices' rows). Anything that groups time by item must go through `canonDomain()` (follows `aliases`), or a merged label shows up as its own row again. Only free-text manual labels can be merged away. A tracked item's key is what auto-track writes to, so aliasing it would hide time that is still being logged. Sync is whole-object last-writer-wins on `updatedAt`. UI: Tracking tab → Subjects / Assign & merge; Dashboard → Time Breakdown has an Items/Subjects toggle.
+
 ## Manual timer
 
 For study the auto-tracker cannot see at all: a PDF, a paper textbook, a lecture, time away from the machine.
