@@ -56,6 +56,10 @@ All live under Settings → Display and are applied by `applySettings()` in `ind
 - **Minimum visit (`MIN_VISIT_SECS`, 30s).** A focus visit shorter than this is discarded when it ends. The periodic flush waits until a visit reaches the minimum, so a short visit never touches disk and `flushAutoSession()` can drop all of `todayLiveExtra` safely. Don't let the periodic flush run before the minimum, or a discarded visit would already be half-written.
 - **Auto-track stands down while a manual timer runs** (the `if (manualTimer)` block in `tick()`, plus a guard in `onTitleResolved()` for a lookup already in flight). Both used to count at once, so a manual hour with Claude open beside it logged up to two hours in one clock hour. The renderers show this as `pausedForManual` on `auto-track-update`.
 
+## Single instance
+
+`app.requestSingleInstanceLock()` runs at the very top of main.js, before `data.json` is loaded: a second launch hands off through `second-instance` (shows the running window) and returns from module scope without registering anything. Closing the window only hides it to the tray, so clicking the desktop icon while the app ran used to start a second full tracker writing the same `data.json`. That is easy to do right after logon, because the startup task waits 10s before it starts the app.
+
 ## Study day boundary
 
 `settings.dayStartHour` (0–6, default 4): the study day ends at that hour, not at midnight, so a 23:00–01:00 session counts toward one evening. `todayStr()` in main.js and `studyNow()`/`todayStr()` in shared.js must agree. Renderer code that anchors on "today" starts from `studyNow()`, never `new Date()`. Only new sessions are dated this way; stored rows keep their date. `hours` buckets keep the real clock hour.

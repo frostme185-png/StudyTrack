@@ -5,6 +5,18 @@ const crypto = require('crypto')
 const { exec, execFile } = require('child_process')
 const { autoUpdater } = require('electron-updater')
 
+// One copy at a time. Closing the window only hides it to the tray, so the
+// desktop icon was easy to click while the app was already running, and each
+// click started another full tracker writing the same data.json. A second
+// launch now hands off to the running copy and exits before touching data.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  return   // CommonJS module scope: stop here, register nothing
+}
+app.on('second-instance', () => {
+  if (mainWin) { mainWin.show(); mainWin.focus() } else if (app.isReady()) createMainWindow()
+})
+
 const DATA_PATH = path.join(app.getPath('userData'), 'data.json')
 
 // ── Data ──────────────────────────────────────────────────────
