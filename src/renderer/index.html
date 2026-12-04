@@ -240,9 +240,11 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
 
 /* Bar chart */
 .bar-chart{display:flex;align-items:flex-end;gap:8px;height:90px;margin-bottom:16px}
-.bar-col{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1}
+.bar-col{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:0}
 .bar-fill{border-radius:3px 3px 0 0;width:100%;min-height:3px}
-.bar-lbl,.bar-val{font-size:var(--fs-xs);color:var(--text3)}
+/* One line, fixed height: a label that wrapped made its column taller and
+   lifted that bar off the shared baseline. */
+.bar-lbl,.bar-val{font-size:var(--fs-xs);color:var(--text3);white-space:nowrap;line-height:var(--lh-tight);height:12px;overflow:visible}
 
 /* Site dist */
 .site-dist{display:flex;flex-direction:column;gap:8px;margin-bottom:4px}
@@ -2134,11 +2136,18 @@ function renderReport() {
   // Trend: one bar per day up to ~2 months, per Monday-start week beyond that.
   const buckets = []
   if (nDays <= 62) {
-    eachDay(from, to, (k, dt) => buckets.push({ lbl: nDays <= 14 ? dt.toLocaleDateString('en-US', { weekday: 'short' }) : String(dt.getDate()), tip: shortDate(k), secs: byDay[k] || 0 }))
+    // Past two weeks a label per bar doesn't fit; label the 1st and every 5th.
+    eachDay(from, to, (k, dt) => buckets.push({ lbl: nDays <= 14 ? dt.toLocaleDateString('en-US', { weekday: 'short' }) : (dt.getDate() === 1 || dt.getDate() % 5 === 0 ? String(dt.getDate()) : ''), tip: shortDate(k), secs: byDay[k] || 0 }))
   } else {
     let cur = null
     eachDay(from, to, (k, dt) => {
-      if (!cur || dt.getDay() === 1) { cur = { lbl: shortDate(k), tip: `Week of ${shortDate(k)}`, secs: 0 }; buckets.push(cur) }
+      // Label only the first week of each month ("Aug"), not every bar —
+      // "Aug 10" per bar wrapped onto two lines and pushed those bars up.
+      if (!cur || dt.getDay() === 1) {
+        const month = dt.toLocaleDateString('en-US', { month: 'short' })
+        const first = !buckets.length || buckets[buckets.length - 1].month !== month
+        cur = { lbl: first ? month : '', month, tip: `Week of ${shortDate(k)}`, secs: 0 }; buckets.push(cur)
+      }
       cur.secs += byDay[k] || 0
     })
   }

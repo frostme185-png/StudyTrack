@@ -252,6 +252,11 @@ function setStickyEnabled(enabled) {
 // Only handles "title" (the 1s auto-track hot path); listing running apps for
 // the "Add app" picker stays on PowerShell (PS_SCRIPT_APPS), since it runs
 // only when that picker is opened.
+// Window titles must come back as UTF-16 → UTF-8 end to end: GetWindowText
+// without CharSet.Unicode binds to the ANSI GetWindowTextA (Vietnamese and
+// CJK characters become "?"), and the console writes in the OEM codepage
+// while Node decodes stdout as UTF-8 ("Gi� Thi�n"). The PowerShell
+// fallbacks below set the same two things.
 const WINHELPER_CS = `
 using System;
 using System.Text;
@@ -260,10 +265,11 @@ using System.Diagnostics;
 
 class WinHelper {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
   static void Main(string[] args) {
+    Console.OutputEncoding = new UTF8Encoding(false);
     IntPtr h = GetForegroundWindow();
     StringBuilder sb = new StringBuilder(512);
     GetWindowText(h, sb, 512);
@@ -332,13 +338,14 @@ function compileWinHelperAsync() {
 
 // ── PowerShell fallback (only used if the native helper isn't available) ──
 const PS_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public class ForeWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
 "@
@@ -384,6 +391,7 @@ function getActiveWindowInfo(callback) {
 // the "Add app to track" picker show real running apps (e.g. Claude desktop)
 // instead of making the user type an exe name from Task Manager.
 const PS_SCRIPT_APPS = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type @"
 using System;
 using System.Text;
@@ -393,7 +401,7 @@ public class WinEnum2 {
   public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 }
