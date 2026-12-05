@@ -172,7 +172,8 @@ Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron lo
 ## Status (2026-12-04)
 
 - Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3.
-- `npm run release` must run from the repo (`C:\Users\Admin\StudyTrack`), not the install folder (`%LOCALAPPDATA%\Programs\StudyTrack`), which has no real `package.json`.
+- `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
+- Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
 
 ## Conventions

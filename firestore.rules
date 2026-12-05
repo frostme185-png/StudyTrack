@@ -1,0 +1,16 @@
+// Reference copy of the rules deployed in the Firebase Console
+// (project studytrack-4a3f7). Not deployed from here — there's no firebase.json;
+// this exists so a change made in the Console can be checked against it.
+//
+// The app only ever touches users/{uid}: one document per account
+// (syncWithCloud in index.html). The uid check is what matters — anyone can
+// sign up from the public installer, so `request.auth != null` alone would let
+// every account read every other account's data.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
