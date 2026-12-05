@@ -29,9 +29,10 @@ No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, p
   deletedSites: [{ domain, deletedAt }], deletedSessions: [{ key, deletedAt }],
   taxonomy: { subjects, assign, aliases, updatedAt },   // see "Subjects and label merges"
   activeManual: { label, domain, accumSecs, idleSecs } | null,   // crash net, local only
+  devices: { [deviceId]: { name, lastSync } },   // roster cache, see "Cloud sync"
   settings: { goalHours, autoTrack, idlePause, notifications, reminderHour,
               dayStartHour, streakColor, accentColor, dashTheme, titlebarStyle,
-              showSticky, widgetTheme, startOnBoot, deviceId, ... }
+              showSticky, widgetTheme, startOnBoot, deviceId, deviceName, ... }
 }
 ```
 
@@ -126,6 +127,8 @@ Data + pure computation live in `src/renderer/achievements.js`, loaded by both p
 - **Widget** (`sticky.html`) — the current Level icon is always visible in the site-row (`#levelIcon`); the 10-badge strip (`.badge-strip`, a fixed 5-column grid so all 10 show with no horizontal scrollbar) is collapsed by default and toggled via the 🏅 header button (`toggleBadgeStrip()`), which also **resizes the widget's actual OS window** via `window.api.setStickyExpanded()` → main.js's `set-sticky-expanded` handler (`STICKY_H_COMPACT`/`STICKY_H_EXPANDED`, 258/380px) rather than permanently reserving that space — deliberate choice so the always-on widget footprint doesn't grow. The 258/380 in sticky.html's `toggleBadgeStrip()` must stay in sync with main.js's constants. Rebuilt at init and on `stats-updated` (re-fetches full `sessions[]` via `getData()`, same "don't trust a stale cached aggregate" approach as `syncWithCloud()`).
 
 ## Cloud sync
+
+- **Device roster** (`devices` in the cloud doc, Account tab → Devices). Each sync rewrites *this* device's entry `{ name, lastSync }`; every other entry keeps whichever copy — cached in `appData.devices` or in the cloud — reported most recently (`mergeDevices()`). Each device is authoritative for its own entry, same as its own session rows, so nothing needs reconciling; `deviceName` lives in local `settings` (settings never sync) and defaults to `os.hostname()`, exposed via `get-data`. The local cache is deliberate: a device still on a pre-roster version rewrites the whole cloud doc without `devices`, and the next sync from a current device restores the others from its cache. A device with sessions but no roster entry is a pre-roster version — the list still shows it from its session rows. A peer silent for over 2 days (`DEVICE_QUIET_MS`) is shown in amber: sync failures here were invisible twice before, noticed only as missing hours on another machine.
 
 - Firebase Auth (email/password) + Firestore, loaded via CDN ES module imports directly in `index.html` (no npm package) — requires internet to load that script block; rest of the app works offline.
 - Merge logic lives in two halves: renderer (`syncWithCloud()`) computes a dedup-union by `domain|date|manual|device` — `mergeSessions()` takes the **cloud** copy of another device's row (that device pushed it; our copy is an older snapshot) and the **local** copy of our own and legacy rows. It used to let a stale local copy win for every row, which could push an old value of another device's row back over its newer one. Main process (`apply-synced-data` handler) only ever *adopts* rows from **other** devices — it never lets a sync overwrite this device's own rows, because the renderer's snapshot can be stale by the time the Firestore round-trip finishes. Don't "simplify" this back to a blind overwrite — it was the cause of a visible time-jumping-backward bug.

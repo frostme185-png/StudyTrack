@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, powerMonitor, scre
 const path = require('path')
 const fs   = require('fs')
 const crypto = require('crypto')
+const os     = require('os')
 const { exec, execFile } = require('child_process')
 const { autoUpdater } = require('electron-updater')
 
@@ -55,6 +56,12 @@ if (!Array.isArray(appData.deletedSessions)) appData.deletedSessions = []
 appData.taxonomy = normalizeTaxonomy(appData.taxonomy)
 // { badgeId: earnedAt } — once earned, kept (see computeBadgeStates()).
 if (!appData.earnedBadges || typeof appData.earnedBadges !== 'object') appData.earnedBadges = {}
+// Last-known roster of devices on this account ({ [deviceId]: { name, lastSync } }),
+// cached from the cloud so the Account tab can say which machine has gone
+// quiet. Kept locally on purpose: a device still on a pre-roster version
+// rewrites the whole cloud document without this field, and the cache is
+// what lets the next sync from here put the other entries back.
+if (!appData.devices || typeof appData.devices !== 'object') appData.devices = {}
 
 // Union of two earned-badge maps, keeping the earliest date for each badge,
 // so a badge earned on any device stays earned on all of them.
@@ -894,7 +901,8 @@ ipcMain.handle('get-data', () => ({
   deletedSessions: appData.deletedSessions || [],
   todaySeconds: todaySeconds() + todayLiveExtra,
   streak: streakDays(),
-  trackingMethod
+  trackingMethod,
+  hostname: os.hostname(),   // default name for this device in the Account tab
 }))
 
 ipcMain.handle('save-settings', (_, s) => {
@@ -981,7 +989,8 @@ ipcMain.handle('record-badges', (_, ids) => {
   return appData.earnedBadges
 })
 
-ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy, earnedBadges }) => {
+ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy, earnedBadges, devices }) => {
+  if (devices && typeof devices === 'object') appData.devices = devices
   if (earnedBadges) appData.earnedBadges = mergeEarnedBadges(appData.earnedBadges, earnedBadges)
   if (taxonomy && (Number(taxonomy.updatedAt) || 0) > appData.taxonomy.updatedAt) appData.taxonomy = normalizeTaxonomy(taxonomy)
   if (Array.isArray(deletedSites)) appData.deletedSites = deletedSites

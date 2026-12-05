@@ -744,6 +744,17 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
         <button class="btn" onclick="window.accAuth.syncNow()">⟲ Sync now</button>
       </div>
     </div>
+    <!-- Which machine has gone quiet. Sync failures here were silent twice
+         before: a device tracked all day but pushed nothing, and the only
+         symptom was missing hours noticed on another machine later. -->
+    <div class="s-group" id="acc-devices" style="display:none">
+      <div class="s-group-title">Devices</div>
+      <div class="s-row">
+        <div><div class="s-lbl">This device's name</div><div class="s-sub">How it appears in this list on your other devices</div></div>
+        <input id="dev-name-in" class="t-sel" style="flex:none;width:170px;cursor:text" maxlength="40" onchange="setDeviceName(this.value)"/>
+      </div>
+      <div id="devList"></div>
+    </div>
   </div>
 </div>
 </div><!-- /main-col -->
@@ -779,6 +790,7 @@ async function init() {
   buildInsights(appData.sessions || [])
   buildLevel(appData.sessions || [])
   buildBadges(appData.sessions || [])
+  renderDevices()   // cached roster, so the list is there before the first sync lands
   refreshTimerSuggestions()
   // A timer may already be running in the main process — started before this
   // window opened, or while it sat hidden in the tray.
@@ -1548,6 +1560,75 @@ function toggleBadges() {
   g.style.display = g.style.display === 'none' ? 'grid' : 'none'
   const t = document.getElementById('badgeToggle')
   t.textContent = t.textContent.replace(/[▾▴]$/, g.style.display === 'none' ? '▾' : '▴')
+}
+
+// ── Devices (Account tab) ─────────────────────────────────────
+function deviceDisplayName(data) {
+  return (data.settings?.deviceName || '').trim() || data.hostname || 'This device'
+}
+
+function relTime(ms) {
+  const m = Math.round((Date.now() - ms) / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.round(h / 24)
+  return `${d} day${d === 1 ? '' : 's'} ago`
+}
+
+// Every device that has reported in (appData.devices) or recorded a session.
+// A machine still on a version without the roster only shows up the second
+// way: it can't report a sync time, but its last recorded day still says
+// whether it's alive.
+const DEVICE_QUIET_MS = 2 * 86400000
+function renderDevices() {
+  const el = document.getElementById('devList')
+  if (!el || !appData) return
+  const ownId  = appData.settings?.deviceId
+  const roster = appData.devices || {}
+  const stats  = {}
+  for (const s of appData.sessions || []) {
+    if (!s.device || s.device === 'legacy') continue
+    const st = stats[s.device] || (stats[s.device] = { last: '', secs: 0 })
+    st.secs += s.seconds
+    if (s.date > st.last) st.last = s.date
+  }
+  const ids = [...new Set([...Object.keys(roster), ...Object.keys(stats)])]
+    .sort((a, b) => (a === ownId ? -1 : b === ownId ? 1 : (roster[b]?.lastSync || 0) - (roster[a]?.lastSync || 0)))
+
+  const nameIn = document.getElementById('dev-name-in')
+  if (nameIn && document.activeElement !== nameIn) {
+    nameIn.value = appData.settings?.deviceName || ''
+    nameIn.placeholder = appData.hostname || 'This device'
+  }
+
+  el.innerHTML = ids.map(id => {
+    const r = roster[id], st = stats[id] || { last: '', secs: 0 }, own = id === ownId
+    const name = own ? deviceDisplayName(appData) : (r?.name || `Device ${id.slice(0, 8)}`)
+    let sync, quiet = false
+    if (own) sync = 'This device' + (r?.lastSync ? ` · synced ${relTime(r.lastSync)}` : '')
+    else if (r?.lastSync) { quiet = Date.now() - r.lastSync > DEVICE_QUIET_MS; sync = `Synced ${relTime(r.lastSync)}` }
+    else { quiet = true; sync = 'Never reported — on an older version' }
+    const last = st.last
+      ? 'last study ' + new Date(st.last + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : 'no study recorded'
+    return `<div class="s-row">
+      <div><div class="s-lbl">${escapeHtml(name)}</div>
+      <div class="s-sub"${quiet ? ' style="color:#EF9F27"' : ''}>${escapeHtml(sync)} · ${last}</div></div>
+      <span class="s-sub">${secsToHM(st.secs)}</span></div>`
+  }).join('') || '<div class="s-row"><div class="s-sub">No devices yet</div></div>'
+}
+
+// Each device names only itself — the name is stored in this device's local
+// settings and published with its own roster entry, so there's nothing for
+// two devices to disagree about.
+function setDeviceName(v) {
+  settings.deviceName = String(v || '').trim().slice(0, 40)
+  settings.goalHours = goalH
+  window.api.saveSettings(settings)
+  renderDevices()
+  window.accAuth?.syncNow()
 }
 
 // ── Manual timer ──────────────────────────────────────────────
@@ -2362,6 +2443,20 @@ function mergeDeletedSites(local, cloud) {
   return [...map.values()]
 }
 
+// Roster of devices on this account. Each device is authoritative for its own
+// entry — the same rule as its own session rows — so nothing needs
+// reconciling: this device's entry is rewritten every sync, and every other
+// entry keeps whichever copy (cached here, or in the cloud) reported last.
+function mergeDevices(local, cloud, ownId, own) {
+  const out = {}
+  for (const src of [local || {}, cloud || {}])
+    for (const [id, d] of Object.entries(src))
+      if (d && (!out[id] || (Number(d.lastSync) || 0) > out[id].lastSync))
+        out[id] = { name: String(d.name || ''), lastSync: Number(d.lastSync) || 0 }
+  if (ownId) out[ownId] = own
+  return out
+}
+
 async function syncWithCloud(uid) {
   if (syncing) return
   syncing = true
@@ -2393,21 +2488,24 @@ async function syncWithCloud(uid) {
     // Earned badges: union, earliest date wins — same rule as main.js's mergeEarnedBadges().
     const mergedBadges = { ...(fresh.earnedBadges || {}) }
     for (const [id, t] of Object.entries(cloud.earnedBadges || {})) if (!mergedBadges[id] || t < mergedBadges[id]) mergedBadges[id] = t
+    const mergedDevices = mergeDevices(fresh.devices, cloud.devices, fresh.settings?.deviceId,
+      { name: deviceDisplayName(fresh), lastSync: Date.now() })
 
     await setDoc(ref, {
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
-      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges,
+      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges, devices: mergedDevices,
       updatedAt: Date.now(),
     })
 
     const stats = await window.api.applySyncedData({
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
-      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges,
+      taxonomy: mergedTaxonomy, earnedBadges: mergedBadges, devices: mergedDevices,
     })
     appData.taxonomy = mergedTaxonomy
     appData.earnedBadges = mergedBadges
+    appData.devices = mergedDevices
     appData.sites = mergedSites
     appData.sessions = mergedSessions
     appData.deletedSites = mergedDeletedSites
@@ -2423,6 +2521,7 @@ async function syncWithCloud(uid) {
     buildLevel(mergedSessions)
     buildBadges(mergedSessions)
     if (document.getElementById('view-sites').classList.contains('active')) renderSiteCards(mergedSites, mergedSessions)
+    renderDevices()
     // Don't rebuild the lists under an open dropdown every 30s.
     if (document.getElementById('view-subjects').classList.contains('active') && !document.activeElement?.closest?.('#assignList')) renderSubjects()
 
@@ -2448,6 +2547,7 @@ function setAccMsg(msg) { const el = document.getElementById('acc-msg'); if (el)
 onAuthStateChanged(auth, user => {
   document.getElementById('acc-logged-out').style.display = user ? 'none' : ''
   document.getElementById('acc-logged-in').style.display  = user ? '' : 'none'
+  document.getElementById('acc-devices').style.display    = user ? '' : 'none'
   if (autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null }
   if (!user) setSideSync('', 'Not signed in · sync off')
   if (user) {
