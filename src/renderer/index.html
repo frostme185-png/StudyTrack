@@ -716,7 +716,7 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
         <select id="day-start-sel" class="t-sel" style="flex:none;min-width:0" onchange="setDayStart(this.value)"></select>
       </div>
       <div class="s-row">
-        <div><div class="s-lbl">Launch at startup</div></div>
+        <div><div class="s-lbl">Launch at startup</div><div class="s-sub" id="bootSub" style="display:none">Only the installed app can open at login; this dev run can't</div></div>
         <button class="tog off" id="tog-boot" onclick="toggleSetting('startOnBoot',this)"><div class="tog-th"></div></button>
       </div>
     </div>
@@ -2368,6 +2368,8 @@ function applySettings() {
   syncToggle('tog-idle',settings.idlePause!==false)
   syncToggle('tog-notif',settings.notifications!==false)
   syncToggle('tog-boot',!!settings.startOnBoot)
+  // Main never registers a dev run on macOS (it would be the bare Electron.app).
+  document.getElementById('bootSub').style.display = appData.platform === 'darwin' && !appData.isPackaged ? '' : 'none'
   buildReminderHourSelect()
 
   buildSwatchRow('streakSwatches', STREAK_PALETTE, n => STREAK_PALETTE[n][2], 'setColor')

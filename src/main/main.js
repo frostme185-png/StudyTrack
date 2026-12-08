@@ -1015,7 +1015,32 @@ function setStartupTask(enabled) {
   })
 }
 
+// macOS: a login item through SMAppService (Electron's default type on
+// macOS 13+), and the system list is the source of truth. The user can switch
+// it off in System Settings → General → Login Items, and re-registering it
+// from our saved setting at every launch would override that, so the setting
+// follows the system instead (loginItemFromSystemMac at startup).
+// Unpackaged, the only thing to register is the bare Electron.app, which
+// would open an empty Electron window at login, so dev runs do nothing.
+function syncLoginItemMac(enabled) {
+  if (!app.isPackaged) return
+  app.setLoginItemSettings({ openAtLogin: enabled })
+  // macOS may hold a new login item for the user's approval instead of
+  // enabling it; it then does nothing until switched on in that pane.
+  if (enabled && app.getLoginItemSettings().status === 'requires-approval') {
+    shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension')
+  }
+}
+
+function loginItemFromSystemMac() {
+  if (process.platform !== 'darwin' || !app.isPackaged) return
+  const st = app.getLoginItemSettings()
+  const on = st.openAtLogin || st.status === 'enabled'
+  if (!!appData.settings.startOnBoot !== on) { appData.settings.startOnBoot = on; saveData(appData) }
+}
+
 function syncLoginItem(enabled) {
+  if (process.platform === 'darwin') return syncLoginItemMac(enabled)
   if (process.platform === 'win32') {
     LEGACY_LOGIN_ITEM_NAMES.forEach(name =>
       app.setLoginItemSettings({ openAtLogin: false, name, path: process.execPath }))
@@ -1049,6 +1074,7 @@ ipcMain.handle('get-data', () => ({
   trackingMethod,
   accessibility: axTrusted,
   platform: process.platform,   // the Tracked apps page edits processMac on darwin
+  isPackaged: app.isPackaged,
   hostname: os.hostname(),   // default name for this device in the Account tab
 }))
 
@@ -1370,9 +1396,10 @@ app.whenReady().then(() => {
   // the process is Electron.app, which would show Electron's logo.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(ICON_PATH)
   buildMacMenu()
+  if (process.platform === 'darwin') loginItemFromSystemMac()
   // Clears the duplicate entry left by older versions on existing installs.
   // Packaged only, so a dev run never points the login item at electron.exe.
-  if (app.isPackaged) syncLoginItem(!!appData.settings.startOnBoot)
+  else if (app.isPackaged) syncLoginItem(!!appData.settings.startOnBoot)
   recoverManualSession()
   createMainWindow()
   if (appData.settings.showSticky) createStickyWindow()

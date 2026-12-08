@@ -208,11 +208,17 @@ Check with `./node_modules/.bin/electron --version`. The cached zip's checksum m
   - Reload/DevTools appear only unpackaged.
 - `compileWinHelperAsync()` (csc.exe), `setStartupTask()` (schtasks) and `setAppUserModelId` only run on win32.
 
-Also works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync. Known gap: `syncLoginItem()` unpackaged would register the bare Electron binary as a login item if "Start on boot" is on, so leave it off on the dev Mac.
+- **Launch at startup** (`syncLoginItemMac()`): a login item through `setLoginItemSettings({ openAtLogin })`, Electron's SMAppService type on macOS 13+.
+  - The system list is the source of truth. The user can turn the item off in System Settings → General → Login Items, so at launch `loginItemFromSystemMac()` copies the system state into `settings.startOnBoot`. It does not re-register from the saved setting, which would override the user's choice.
+  - If macOS holds the new item for approval (`status === 'requires-approval'`), the Login Items pane is opened.
+  - A dev run never registers anything, because it would be the bare Electron.app opening an empty window at login. Settings shows a note under the toggle instead.
+  - None of this is testable without a packaged build. The harness checked the logic by faking `app.isPackaged` and stubbing `get/setLoginItemSettings`.
+
+Also works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync.
 
 ### Plan: make the app run on macOS as well as Windows
 
-Steps 1–5 are done. See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
+Steps 1–6 are done. See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
 
 1. **Foreground window on darwin.** Return the same `{ proc, title }` shape and keep `\x01` as the separator. Fast path: a small Swift helper compiled with `swiftc` on first run and cached by content hash, mirroring `WINHELPER_CS`/`WINHELPER_HASH` (frontmost app via `NSWorkspace`, window title via Accessibility `AXFocusedWindow`/`AXTitle`). Fallback: `osascript` (System Events frontmost process + its front window name). Both need the **Accessibility** permission (System Settings → Privacy & Security); detect a denied permission and surface it in the UI instead of silently tracking nothing. Browsers: Chrome/Safari/Arc can give the actual URL via AppleScript, which is more reliable than title keywords — optional, but `matchSite()` would then need to accept a URL.
 2. **Process names differ per OS** (`chrome` vs `Google Chrome`, `Code` vs `Electron`…). An app entry's `domain` (`app:<process>`) is the session key, so the Mac must log the *same* key as Windows or one app's time splits into two rows. Add an optional per-platform match list on the site entry (e.g. `processMac`) used only by `matchSite()`, and keep `domain` unchanged. Don't use taxonomy aliases for this (they can't alias a tracked item's key, see "Subjects and label merges").
@@ -250,7 +256,7 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 ## Status (2026-12-08)
 
 - Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3 — the first one built by the release workflow, so watch that run closely.
-- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 6, 7 and 8 remain (see "Developing on macOS").
+- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 7 and 8 remain (see "Developing on macOS").
 - A manual `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
 - Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
