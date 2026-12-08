@@ -1,0 +1,105 @@
+# Builds the Windows installer and publishes it as a GitHub Release whenever a
+# version tag (vX.Y.Z) is pushed. This replaces running `npm run release` by
+# hand on a Windows machine: development happens on a Mac, which can't build
+# the installer without Wine (rcedit embeds the icon and the
+# requireAdministrator manifest into the .exe), and installed copies on every
+# Windows machine pick the release up through electron-updater.
+#
+# One-time setup: repo secret FIREBASE_CONFIG_JS = the full contents of
+# src/renderer/firebase-config.js (gitignored, so the checkout lacks it).
+name: Release (Windows)
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # A tag that doesn't match package.json would publish a release whose
+      # latest.yml names another version, which confuses electron-updater.
+      - name: Check tag matches package.json version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $v. Bump to the next patch version and tag that; never move a tag."
+            exit 1
+          fi
+
+      - name: Refuse to overwrite an existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::error::Release $GITHUB_REF_NAME already exists."
+            exit 1
+          fi
+
+      # Without this file the build still succeeds and ships a release where
+      # cloud sync silently fails on every device that auto-updates.
+      - name: Write firebase-config.js from secret
+        env:
+          FIREBASE_CONFIG_JS: ${{ secrets.FIREBASE_CONFIG_JS }}
+        run: |
+          if [ -z "$FIREBASE_CONFIG_JS" ]; then
+            echo "::error::Repo secret FIREBASE_CONFIG_JS is missing (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          printf '%s\n' "$FIREBASE_CONFIG_JS" > src/renderer/firebase-config.js
+          if grep -q PASTE_ME src/renderer/firebase-config.js || ! grep -q 'export const firebaseConfig' src/renderer/firebase-config.js; then
+            echo "::error::FIREBASE_CONFIG_JS doesn't look like a filled-in firebase-config.js."
+            exit 1
+          fi
+          cp src/renderer/firebase-config.js "$RUNNER_TEMP/firebase-config.mjs"
+          node --check "$RUNNER_TEMP/firebase-config.mjs"
+
+      - run: npm ci
+
+      # releaseType "release" in package.json makes this publish directly, not
+      # as a draft (electron-updater ignores drafts).
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release
+
+      - name: Verify the published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          v=${GITHUB_REF_NAME#v}
+          npx --yes @electron/asar@3.2.13 list dist/win-unpacked/resources/app.asar | grep -q 'firebase-config.js' \
+            || { echo "::error::app.asar has no firebase-config.js"; exit 1; }
+          grep -q "^version: $v$" dist/latest.yml \
+            || { echo "::error::dist/latest.yml does not name version $v"; exit 1; }
+          info=$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease,assets)
+          echo "$info"
+          echo "$info" | node -e '
+            const r = JSON.parse(require("fs").readFileSync(0, "utf8"))
+            const names = r.assets.map(a => a.name)
+            const problems = []
+            if (r.isDraft) problems.push("release is a draft")
+            if (r.isPrerelease) problems.push("release is a prerelease")
+            if (!names.some(n => n.endsWith(".exe"))) problems.push("no .exe asset")
+            if (!names.some(n => n.endsWith(".exe.blockmap"))) problems.push("no .blockmap asset")
+            if (!names.includes("latest.yml")) problems.push("no latest.yml asset")
+            if (problems.length) { console.log("::error::" + problems.join("; ")); process.exit(1) }
+          '

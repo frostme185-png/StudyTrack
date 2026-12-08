@@ -4,7 +4,9 @@ Context for Claude Code when working in this repo. This is a personal-use deskto
 
 ## What this is
 
-StudyTrack — Electron desktop app (Windows only) that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, subjects, floating widget, manual timer, and optional cloud sync across devices.
+StudyTrack — Electron desktop app (ships for Windows; a macOS port is planned, see "Developing on macOS") that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, subjects, floating widget, manual timer, and optional cloud sync across devices.
+
+**Since 2026-12-08 the owner develops on a MacBook.** Windows machines only run installed copies and receive updates via electron-updater; releases are built by GitHub Actions (`.github/workflows/release.yml`), not on any local machine. On a fresh Mac clone, start with "Developing on macOS" below.
 
 No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, plain Node in the main process.
 
@@ -155,15 +157,58 @@ There are no unit tests. Changes are verified by launching the real `main.js` un
 
 Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron load that file instead (it silently never runs); a killed run can leave orphan `electron.exe` processes that must be stopped before the next one; tests that need the foreground window will fight whatever the user is doing — don't steal focus repeatedly. Syntax-check the inline scripts by extracting each `<script>` block to an `.mjs` file and running `node --check`.
 
+On macOS the same harness works with `REAL_DATA="$HOME/Library/Application Support/studytrack/data.json"` (if that file doesn't exist yet, seed the fresh `userData` with an empty or exported `data.json`). Auto-track returns a fixed demo title there (see "Developing on macOS"), so anything touching `getActiveWindowInfo()`, `WINHELPER_CS` or the PowerShell scripts must still be checked on a Windows machine before tagging a release.
+
+## Developing on macOS
+
+### First-time setup on a fresh clone
+
+1. `git clone https://github.com/frostme185-png/StudyTrack.git && cd StudyTrack && git checkout main` — work happens on `main`; the GitHub default branch may still be `master`.
+2. `npm install` (never copy `node_modules` from Windows — Electron's binary is per-OS).
+3. Optional, for login/sync while developing: put `src/renderer/firebase-config.js` in place (copied by hand from a Windows checkout or extracted from an install's `app.asar`; never commit it, never paste it into chat). Without it everything except the Account tab works.
+4. `npm start` opens the app. `start.bat` is Windows-only (elevation), ignore it on Mac.
+5. Check that the repo secret `FIREBASE_CONFIG_JS` exists (`gh secret list`); the release workflow refuses to run without it. The owner sets it themselves: `gh secret set FIREBASE_CONFIG_JS < src/renderer/firebase-config.js`.
+
+**Don't sign in with the real account under `npm start` on the Mac** unless that's intended: the Mac then joins the device roster and pushes its rows (manual sessions, edits, tombstones) into the real cloud data. For UI/feature work use the test harness above, whose fresh `userData` has no Firebase session.
+
+### What works on macOS today (unpackaged, `npm start`)
+
+Main process already guards the Windows-only paths with `process.platform`:
+- `getActiveWindowInfo()` returns `{ proc: '', title: 'StudyTrack (non-Windows demo)' }` — nothing is auto-tracked.
+- `getRunningApps()` returns `[]` — the "Add app" picker is empty.
+- `compileWinHelperAsync()` (csc.exe), `setStartupTask()` (schtasks) and `setAppUserModelId` only run on win32.
+
+Works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync. Known gaps: the tray icon loads `assets/icon.ico`, which macOS `nativeImage` can't decode, so the menu-bar icon is blank; `syncLoginItem()` unpackaged would register the bare Electron binary as a login item if "Start on boot" is on — leave it off on the dev Mac.
+
+### Plan: make the app run on macOS as well as Windows
+
+Not started. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
+
+1. **Foreground window on darwin.** Return the same `{ proc, title }` shape and keep `\x01` as the separator. Fast path: a small Swift helper compiled with `swiftc` on first run and cached by content hash, mirroring `WINHELPER_CS`/`WINHELPER_HASH` (frontmost app via `NSWorkspace`, window title via Accessibility `AXFocusedWindow`/`AXTitle`). Fallback: `osascript` (System Events frontmost process + its front window name). Both need the **Accessibility** permission (System Settings → Privacy & Security); detect a denied permission and surface it in the UI instead of silently tracking nothing. Browsers: Chrome/Safari/Arc can give the actual URL via AppleScript, which is more reliable than title keywords — optional, but `matchSite()` would then need to accept a URL.
+2. **Process names differ per OS** (`chrome` vs `Google Chrome`, `Code` vs `Electron`…). An app entry's `domain` (`app:<process>`) is the session key, so the Mac must log the *same* key as Windows or one app's time splits into two rows. Add an optional per-platform match list on the site entry (e.g. `processMac`) used only by `matchSite()`, and keep `domain` unchanged. Don't use taxonomy aliases for this (they can't alias a tracked item's key, see "Subjects and label merges").
+3. **Running-app list on darwin** for the "Add app" picker: `osascript` → System Events processes where `background only is false`.
+4. **Icons:** add `assets/icon.icns` (or a 512×512+ `icon.png`) for the build and a template tray image (`assets/trayTemplate.png` + `@2x`) chosen by platform in `createTray()`/`ICON_PATH`.
+5. **macOS app lifecycle:** dock click (`app.on('activate')`) should show the main window; `window-all-closed` must not quit (the app lives in the menu bar); consider `app.dock.hide()` if it should be menu-bar-only.
+6. **Start on boot:** `app.setLoginItemSettings({ openAtLogin })` works on packaged macOS builds as is; the scheduled-task logic stays win32-only.
+7. **Build/release:** add a `mac` block to `build` in package.json (`target: ["dmg", "zip"]` — electron-updater on macOS needs the zip and `latest-mac.yml`) and a `macos-latest` job in `release.yml` that runs after the Windows job (`needs:`) and uploads to the same release. **macOS auto-update only works for a signed (and notarized) app**, which needs a paid Apple Developer ID. Without one, ship the dmg unsigned, install by hand (right-click → Open past Gatekeeper), and leave auto-update for macOS off; Windows auto-update is unaffected.
+8. Data path is already handled by `app.getPath('userData')` (`~/Library/Application Support/studytrack/` — `StudyTrack` for a packaged build, check which). `requestedExecutionLevel` is Windows-only.
+
 ## Build / release
 
+Releases are built by **GitHub Actions** (`.github/workflows/release.yml`, `windows-latest`), triggered by pushing a `vX.Y.Z` tag. Nothing is built locally any more; a Mac can't produce the Windows installer without Wine (rcedit embeds the icon and the `requireAdministrator` manifest into the .exe — turning that step off would silently drop admin rights).
+
+- **Release routine (from the Mac):** bump `version` in package.json, commit, `git tag vX.Y.Z`, `git push origin main vX.Y.Z`. The workflow checks the tag matches package.json, refuses if that release already exists, writes `firebase-config.js` from the `FIREBASE_CONFIG_JS` secret, runs `npm run release` with the workflow's `GITHUB_TOKEN`, then verifies that `app.asar` contains `firebase-config.js`, that `latest.yml` names the version, and that the release is published (not draft/prerelease) with `.exe`, `.blockmap` and `latest.yml`. Watch it with `gh run watch`. Installed copies pick it up through auto-update. **Never move or force-push a tag** — if a tagged commit needs changes, or a run fails after publishing, bump to the next patch version instead (v1.3.1 and v1.3.2 exist as tags without releases for exactly this reason). If a run fails *before* publishing, fix on `main`, bump the patch version and tag again rather than re-tagging.
+- Before tagging a change that touches tracking, test it on a Windows machine (`git pull` + `npm start` from a checkout there).
+
+Notes that still apply to the build itself (and to a manual fallback build on Windows):
+
 - `npm run build` → `electron-builder`, produces `dist/StudyTrack Setup x.x.x.exe`.
-- **Requires Windows Developer Mode enabled** (Settings → Privacy & security → For developers) — without it, `electron-builder`'s winCodeSign extraction fails on symlink creation (non-admin accounts can't create symlinks otherwise).
+- **Local Windows builds require Developer Mode enabled** (Settings → Privacy & security → For developers) — without it, `electron-builder`'s winCodeSign extraction fails on symlink creation (non-admin accounts can't create symlinks otherwise).
 - `assets/icon.ico` must exist (256×256) or the build fails outright.
-- **`src/renderer/firebase-config.js` must exist before any release build.** It's gitignored, so a fresh clone lacks it, and the build still succeeds without it — shipping a release where cloud sync silently fails on every device that auto-updates. Copy it from a previous install's `resources/app.asar` (`npx asar extract-file`) if the original is gone.
-- Auto-update: `electron-updater`, checks GitHub Releases (`build.publish` in package.json points at `frostme185-png/StudyTrack`). Only active when `app.isPackaged` — never fires under `npm start`. To ship an update: bump `version` in package.json, then `npm run release` (needs `GH_TOKEN` env var) or manually upload the `dist/` artifacts to a new GitHub Release.
+- **`src/renderer/firebase-config.js` must exist before any release build.** It's gitignored, so a fresh clone lacks it, and the build still succeeds without it — shipping a release where cloud sync silently fails on every device that auto-updates. CI writes it from the `FIREBASE_CONFIG_JS` secret and fails if the secret is missing. If the original file is gone, extract it from a previous install's `resources/app.asar` (`npx asar extract-file`).
+- Auto-update: `electron-updater`, checks GitHub Releases (`build.publish` in package.json points at `frostme185-png/StudyTrack`). Only active when `app.isPackaged` — never fires under `npm start`.
 - `build.publish.releaseType: "release"` is set so `npm run release` auto-publishes instead of leaving a draft — electron-builder's GitHub provider defaults to `draft: true`, and `electron-updater` ignores draft/prerelease releases entirely, so a forgotten unpublished draft silently breaks auto-update for every other device until someone notices and clicks Publish on GitHub manually.
-- **Release routine:** bump `version` in package.json, commit, `git tag vX.Y.Z`, push `main` and the tag. The owner then runs `npm run release` themselves with `GH_TOKEN` entered via `Read-Host` — never handle the token. Afterwards verify via the GitHub API (release not draft/prerelease, `.exe` + `.blockmap` + `latest.yml` attached), that `latest.yml` names the new version, and that `dist/win-unpacked/resources/app.asar` contains `firebase-config.js`. **Never move or force-push a tag** — if a tagged commit needs changes, bump to the next patch version instead (v1.3.1 and v1.3.2 exist as tags without releases for exactly this reason).
+- Manual fallback only if Actions is unavailable: on a Windows checkout, the owner runs `npm run release` themselves with `GH_TOKEN` entered via `Read-Host` — never handle the token — then does the same checks the workflow's last step does.
 - `requestedExecutionLevel: requireAdministrator` is intentional — reading other processes' window titles needs it.
 - **Launch at startup is a scheduled task, not the Run key** (packaged Windows builds, `setStartupTask()` in main.js). With UAC on, Windows silently skips Run-key entries that need elevation at logon, so the Run key only ever worked on machines with UAC off. The task (`StudyTrack`, logon trigger, `HighestAvailable`) starts it elevated with no prompt. `ExecutionTimeLimit PT0S` and the battery flags are required: the task defaults kill the app after 72h and skip it off AC power. `syncLoginItem()` removes the Run entries (current and legacy names) so a UAC-off machine doesn't start two copies; it falls back to the Run key only if `schtasks` fails.
 
@@ -172,10 +217,11 @@ Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron lo
 - Multiple `electron.exe` entries in Task Manager for one running app instance is normal (Chromium multi-process: main + GPU + renderer, etc).
 - If `start.bat` (which relaunches itself elevated) was used, leftover admin-elevated `electron.exe` processes can survive and can't be killed from a non-elevated shell — they can also race-write `data.json`. Kill via Task Manager or reboot if test data looks inconsistent.
 
-## Status (2026-12-04)
+## Status (2026-12-08)
 
-- Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3.
-- `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
+- Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3 — the first one built by the release workflow, so watch that run closely.
+- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: planned, not started (see "Developing on macOS").
+- A manual `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
 - Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
 
