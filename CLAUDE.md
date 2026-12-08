@@ -194,7 +194,12 @@ Check with `./node_modules/.bin/electron --version`. The cached zip's checksum m
 - **Per-OS process names.** An app entry may carry `processMac`, which is used only for matching: `siteProcess()` returns `processMac || process` on darwin and `process` elsewhere. `domain` never changes, because it is the session key. On a Mac, the Tracked apps picker edits `processMac`: editing a Windows-created `chrome` entry and picking `Google Chrome` links them, and a new entry added on the Mac gets both fields. `normalizeSiteEntry(site, prev)` keeps an existing app entry's `domain` when it is edited, so re-picking the process on either OS doesn't orphan its history. Before this, an edit that changed the process moved the entry to a new key.
 - **Accessibility permission.** Without it the title is empty but `proc` still resolves, so app entries track and website entries don't. `checkAccessibility()` polls `systemPreferences.isTrustedAccessibilityClient` every 5s and sends `accessibility`. `index.html` shows `#axBanner` while it's `false`, with a button that prompts and opens the Accessibility pane (`request-accessibility`). The permission belongs to the responsible process: Terminal under `npm start` from a terminal, the app itself when packaged.
 - **"Add app" picker.** `getRunningAppsMac()` lists regular apps (helper `apps` mode, or System Events), excluding Electron, StudyTrack and Finder.
-- **Icons.** `ICON_PATH` is `assets/icon.png` on darwin, and the tray uses `assets/tray.png` + `tray@2x.png`. These are still the coloured icon, not a monochrome template image.
+- **Icons.** `icon.ico` has no source and stops at 256px, so the artwork is redrawn as vectors in `assets/icons/generate.js`. The script measures its geometry off `icon.ico` and places it on Apple's icon grid (824px body on a 1024px canvas). On a Mac it writes:
+  - `assets/icon.icns` for the build (`build.mac.icon`);
+  - `assets/icon.png` (512px), which is `ICON_PATH` on darwin and the Dock icon under `npm start` (`app.dock.setIcon`);
+  - `assets/trayTemplate.png` + `@2x`, a monochrome menu-bar glyph that macOS recolours for light/dark menu bars because the name ends in `Template`.
+
+  Like the badge icons, edit the script and re-run `node assets/icons/generate.js` instead of editing the outputs (it rasterises with `sips` and `iconutil`). Windows still uses `icon.ico` unchanged.
 - **Dock click** (`activate`) shows the hidden main window.
 - `compileWinHelperAsync()` (csc.exe), `setStartupTask()` (schtasks) and `setAppUserModelId` only run on win32.
 
@@ -202,7 +207,7 @@ Also works normally: dashboard, History, Subjects, Settings, manual timer, widge
 
 ### Plan: make the app run on macOS as well as Windows
 
-Steps 1, 2, 3 and 5 are done, and step 4 partly (PNG icons, no template tray image or `.icns` yet). See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
+Steps 1–5 are done. See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
 
 1. **Foreground window on darwin.** Return the same `{ proc, title }` shape and keep `\x01` as the separator. Fast path: a small Swift helper compiled with `swiftc` on first run and cached by content hash, mirroring `WINHELPER_CS`/`WINHELPER_HASH` (frontmost app via `NSWorkspace`, window title via Accessibility `AXFocusedWindow`/`AXTitle`). Fallback: `osascript` (System Events frontmost process + its front window name). Both need the **Accessibility** permission (System Settings → Privacy & Security); detect a denied permission and surface it in the UI instead of silently tracking nothing. Browsers: Chrome/Safari/Arc can give the actual URL via AppleScript, which is more reliable than title keywords — optional, but `matchSite()` would then need to accept a URL.
 2. **Process names differ per OS** (`chrome` vs `Google Chrome`, `Code` vs `Electron`…). An app entry's `domain` (`app:<process>`) is the session key, so the Mac must log the *same* key as Windows or one app's time splits into two rows. Add an optional per-platform match list on the site entry (e.g. `processMac`) used only by `matchSite()`, and keep `domain` unchanged. Don't use taxonomy aliases for this (they can't alias a tracked item's key, see "Subjects and label merges").
@@ -240,7 +245,7 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 ## Status (2026-12-08)
 
 - Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3 — the first one built by the release workflow, so watch that run closely.
-- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 4 (template tray/.icns), 6, 7 and 8 remain (see "Developing on macOS").
+- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 6, 7 and 8 remain (see "Developing on macOS").
 - A manual `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
 - Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.

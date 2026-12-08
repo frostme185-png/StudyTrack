@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="glow"><stop offset="0" stop-color="#18ab87" stop-opacity=".45"/><stop offset="1" stop-color="#18ab87" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bulb" x1="0" x2="1"><stop offset="0" stop-color="#f4f4f4"/><stop offset="1" stop-color="#dcdcdd"/></linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a2e"/><stop offset="1" stop-color="#202023"/></linearGradient>
+  </defs>
+  <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="14"/></filter>
+  <rect x="100" y="112" width="824" height="824" rx="185" fill="#000" opacity=".35" filter="url(#shadow)"/>
+  <g transform="translate(100 100) scale(3.21875)">
+    <rect width="256" height="256" rx="57.5" fill="url(#body)"/>
+    <circle cx="128" cy="128" r="85" fill="none" stroke="#313135" stroke-width="14"/>
+    <circle cx="43" cy="128" r="26" fill="url(#glow)"/>
+    <path d="M128 43 A85 85 0 1 1 43 128" fill="none" stroke="#18ab87" stroke-width="14" stroke-linecap="round"/>
+    <path d="M124 85 C112 96 99 110 99 126 C99 142 112 153 128 153 C144 153 157 142 157 126 C157 110 144 96 132 85 L128 103 Z" fill="url(#bulb)"/>
+    <path d="M128 101 C124 112 116 122 116 133 C116 140 121 145 128 145 C135 145 140 140 140 133 C140 122 132 112 128 101 Z" fill="#6fc1ab"/>
+  </g>
+</svg>

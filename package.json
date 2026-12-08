@@ -22,6 +22,9 @@
       "icon": "assets/icon.ico",
       "requestedExecutionLevel": "requireAdministrator"
     },
+    "mac": {
+      "icon": "assets/icon.icns"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
