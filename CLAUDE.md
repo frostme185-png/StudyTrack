@@ -23,7 +23,7 @@ No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, p
 
 ## Data model
 
-`%APPDATA%\studytrack\data.json`:
+`%APPDATA%\studytrack\data.json` on Windows, `~/Library/Application Support/studytrack/data.json` on macOS:
 ```
 {
   sites: [{ name, color, domain, kind?, process? }],
@@ -218,7 +218,7 @@ Also works normally: dashboard, History, Subjects, Settings, manual timer, widge
 
 ### Plan: make the app run on macOS as well as Windows
 
-Steps 1–7 are done. See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
+All eight steps are done. See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
 
 1. **Foreground window on darwin.** Return the same `{ proc, title }` shape and keep `\x01` as the separator. Fast path: a small Swift helper compiled with `swiftc` on first run and cached by content hash, mirroring `WINHELPER_CS`/`WINHELPER_HASH` (frontmost app via `NSWorkspace`, window title via Accessibility `AXFocusedWindow`/`AXTitle`). Fallback: `osascript` (System Events frontmost process + its front window name). Both need the **Accessibility** permission (System Settings → Privacy & Security); detect a denied permission and surface it in the UI instead of silently tracking nothing. Browsers: Chrome/Safari/Arc can give the actual URL via AppleScript, which is more reliable than title keywords — optional, but `matchSite()` would then need to accept a URL.
 2. **Process names differ per OS** (`chrome` vs `Google Chrome`, `Code` vs `Electron`…). An app entry's `domain` (`app:<process>`) is the session key, so the Mac must log the *same* key as Windows or one app's time splits into two rows. Add an optional per-platform match list on the site entry (e.g. `processMac`) used only by `matchSite()`, and keep `domain` unchanged. Don't use taxonomy aliases for this (they can't alias a tracked item's key, see "Subjects and label merges").
@@ -227,7 +227,11 @@ Steps 1–7 are done. See "What works on macOS today" above. Keep Windows behavi
 5. **macOS app lifecycle:** dock click (`app.on('activate')`) should show the main window; `window-all-closed` must not quit (the app lives in the menu bar); consider `app.dock.hide()` if it should be menu-bar-only.
 6. **Start on boot:** `app.setLoginItemSettings({ openAtLogin })` works on packaged macOS builds as is; the scheduled-task logic stays win32-only.
 7. **Build/release:** done, see "Build / release". The dmg is ad-hoc signed, arm64 only, with no auto-update. A Developer ID (paid) would allow notarization, `latest-mac.yml` + zip and electron-updater on macOS.
-8. Data path is already handled by `app.getPath('userData')` (`~/Library/Application Support/studytrack/` — `StudyTrack` for a packaged build, check which). `requestedExecutionLevel` is Windows-only.
+8. **Data path:** done.
+   - `app.getPath('userData')` is `~/Library/Application Support/studytrack/` for both `npm start` and the packaged app. The packaged `package.json` has no top-level `productName` (only `build.productName`), so the app name is `name` = `studytrack`. This was checked by pausing the packaged app with `--inspect-brk` and reading `app.getPath`.
+   - Don't add a top-level `productName`: it would move the data folder on every install, Windows included (`%APPDATA%\studytrack`).
+   - Because dev and installed share the folder, and Electron's single-instance lock is per userData, the two can't run at once. The second one hands off to the first, so they never both write `data.json`.
+   - `requestedExecutionLevel` is Windows-only.
 
 ## Build / release
 
@@ -264,7 +268,7 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 ## Status (2026-12-08)
 
 - Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3 — the first one built by the release workflow, so watch that run closely.
-- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 1–7 are done, and 8 remains (see "Developing on macOS"). The first release with a dmg will be the next tag.
+- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: done, not yet released. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. All eight plan steps are done (see "Developing on macOS"). The first release with a dmg will be the next tag.
 - A manual `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
 - Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.
