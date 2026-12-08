@@ -163,7 +163,7 @@ On macOS the same harness works with `REAL_DATA="$HOME/Library/Application Suppo
 
 ### First-time setup on a fresh clone
 
-1. `git clone https://github.com/frostme185-png/StudyTrack.git && cd StudyTrack && git checkout main` — work happens on `main`; the GitHub default branch may still be `master`.
+1. `git clone https://github.com/frostme185-png/StudyTrack.git && cd StudyTrack` — `main` is the default branch and the one to work on.
 2. `npm install` (never copy `node_modules` from Windows — Electron's binary is per-OS).
 3. Optional, for login/sync while developing: put `src/renderer/firebase-config.js` in place (copied by hand from a Windows checkout or extracted from an install's `app.asar`; never commit it, never paste it into chat). Without it everything except the Account tab works.
 4. `npm start` opens the app. `start.bat` is Windows-only (elevation), ignore it on Mac.
