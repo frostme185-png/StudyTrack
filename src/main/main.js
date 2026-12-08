@@ -755,9 +755,18 @@ function matchSite(info) {
   const titleLo = (info.title || '').toLowerCase()
   const procLo  = (info.proc  || '').toLowerCase()
   return sites.find(s => {
-    if (s.kind === 'app') return s.process && procLo === s.process.toLowerCase()
+    if (s.kind === 'app') { const p = siteProcess(s); return !!p && procLo === p.toLowerCase() }
     return matchesByTitle(s, titleLo)
   })
+}
+
+// The same app has different process names per OS (chrome vs Google Chrome),
+// but its `domain` is the session key, so it can't change per OS or one app's
+// time splits into two rows. `processMac` is a match-only override; without
+// one the Mac falls back to `process`, which already fits apps named the same
+// on both (Claude, Anki).
+function siteProcess(s) {
+  return process.platform === 'darwin' ? (s.processMac || s.process) : s.process
 }
 
 // Tolerates brief "not matched" reads (PowerShell polling lag, momentary alt-tab,
@@ -1037,6 +1046,7 @@ ipcMain.handle('get-data', () => ({
   streak: streakDays(),
   trackingMethod,
   accessibility: axTrusted,
+  platform: process.platform,   // the Tracked apps page edits processMac on darwin
   hostname: os.hostname(),   // default name for this device in the Account tab
 }))
 
@@ -1062,18 +1072,28 @@ ipcMain.on('request-accessibility', () => {
 
 ipcMain.handle('get-running-apps', () => new Promise(resolve => {
   getRunningApps(apps => resolve(
-    apps.filter(a => !appData.sites.some(s => s.kind === 'app' && s.process?.toLowerCase() === a.proc.toLowerCase()))
+    apps.filter(a => !appData.sites.some(s => s.kind === 'app' && siteProcess(s)?.toLowerCase() === a.proc.toLowerCase()))
   ))
 }))
 
 // App-kind entries are keyed by domain = "app:<process>" so every existing
 // session/breakdown/sync code path (all keyed on the generic `domain` string)
 // works unchanged — no separate storage needed for native-app tracking.
-function normalizeSiteEntry(site) {
+// An existing app entry keeps its domain when edited: re-picking its process
+// (e.g. linking a Mac-created entry to the Windows exe) must not move the
+// key, or the history already logged under it would be orphaned.
+// updatedAt lets mergeSites() take the newer copy of an entry, so an edit
+// (a rename, a processMac link) reaches the other devices instead of each
+// device's own copy winning forever.
+function normalizeSiteEntry(site, prev) {
   if (site.kind === 'app') {
-    return { name: site.name, kind: 'app', process: site.process, domain: `app:${site.process.toLowerCase()}`, color: site.color }
+    const entry = { name: site.name, kind: 'app', process: site.process,
+      domain: prev?.domain || `app:${site.process.toLowerCase()}`, color: site.color, updatedAt: Date.now() }
+    const mac = site.processMac ?? prev?.processMac
+    if (mac) entry.processMac = mac
+    return entry
   }
-  return { ...site, domain: normalizeDomain(site.domain) }
+  return { ...site, domain: normalizeDomain(site.domain), updatedAt: Date.now() }
 }
 
 // Re-adding a domain that was previously removed means the user wants it
@@ -1103,7 +1123,7 @@ ipcMain.handle('remove-site', (_, domain) => {
 })
 ipcMain.handle('update-site', (_, { domain, site }) => {
   const idx = appData.sites.findIndex(s => s.domain === domain)
-  if (idx !== -1) appData.sites[idx] = normalizeSiteEntry(site)
+  if (idx !== -1) appData.sites[idx] = normalizeSiteEntry(site, appData.sites[idx].kind === 'app' ? appData.sites[idx] : null)
   clearTombstone(domain)
   saveData(appData)
   return appData.sites

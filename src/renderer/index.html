@@ -1788,7 +1788,7 @@ function renderSiteCards(sites,sessions) {
       <div class="sc-av" style="background:${s.color}26;color:${s.color}">${escapeHtml((s.name||'?').trim().charAt(0).toUpperCase())}</div>
       <div class="sc-info">
         <div class="sc-name">${isApp?'🖥️ ':''}${escapeHtml(s.name)}</div>
-        <div class="sc-dom">${escapeHtml(isApp ? s.process : s.domain)}</div>
+        <div class="sc-dom">${escapeHtml(isApp ? s.process + (s.processMac && s.processMac.toLowerCase() !== s.process.toLowerCase() ? ' · Mac: ' + s.processMac : '') : s.domain)}</div>
       </div>
       <span class="sc-time">${secs>0?secsToHM(secs)+' today':allBySite[s.domain]?'none today':'No sessions yet'}${allBySite[s.domain]?` · ${secsToHM(allBySite[s.domain])} total`:''}</span>
       <button class="del-btn" data-domain="${escapeHtml(s.domain)}" onclick="startEditSite(this.dataset.domain)" title="Edit">✎</button>
@@ -1813,10 +1813,15 @@ function setAddKind(kind) {
   if (kind === 'app') refreshAppPicker()
 }
 
+// Opening the page and clicking ✎ each start a scan; both used to append
+// their results, listing every app twice. Only the latest scan fills in.
+let appPickerGen = 0
 async function refreshAppPicker() {
   const sel = document.getElementById('appPickerSel')
+  const gen = ++appPickerGen
   sel.innerHTML = '<option value="">-- Select a running app --</option>'
   const apps = await window.api.getRunningApps()
+  if (gen !== appPickerGen) return
   apps.forEach(a => { sel.innerHTML += `<option value="${escapeHtml(a.proc)}" data-title="${escapeHtml(a.title)}">${escapeHtml(a.title)} (${escapeHtml(a.proc)})</option>` })
 }
 
@@ -1826,6 +1831,11 @@ function onAppPicked(sel) {
   const opt = sel.options[sel.selectedIndex]
   const nameIn = document.getElementById('siteNameIn')
   if (opt && opt.value && !nameIn.value.trim()) nameIn.value = opt.dataset.title
+}
+
+// The process name this OS matches on, which is what its picker edits.
+function pickerProcess(site) {
+  return appData.platform === 'darwin' ? (site.processMac || site.process) : site.process
 }
 
 function startEditSite(domain) {
@@ -1839,7 +1849,7 @@ function startEditSite(domain) {
     // The app may not currently be running, so we can't rely on the live
     // picker list containing it — seed a single option with its saved process.
     document.getElementById('appPickerSel').innerHTML =
-      `<option value="${escapeHtml(site.process)}" selected>${escapeHtml(site.name)} (${escapeHtml(site.process)})</option>`
+      `<option value="${escapeHtml(pickerProcess(site))}" selected>${escapeHtml(site.name)} (${escapeHtml(pickerProcess(site))})</option>`
   } else {
     setAddKind('site')
     document.getElementById('siteDomIn').value = site.domain
@@ -1862,9 +1872,16 @@ async function addSite() {
   const color=document.getElementById('siteColorIn').value
   let payload
   if (addKind === 'app') {
-    const process = document.getElementById('appPickerSel').value
-    if (!name || !process) return
-    payload = { name, kind:'app', process, color }
+    const picked = document.getElementById('appPickerSel').value
+    if (!name || !picked) return
+    const prev = editingDomain && (appData.sites||[]).find(s => s.domain === editingDomain)
+    if (appData.platform === 'darwin') {
+      // The picker on a Mac names the Mac process: it becomes processMac, and
+      // an existing entry keeps the Windows `process` it already has.
+      payload = { name, kind:'app', process: prev?.kind === 'app' ? prev.process : picked, processMac: picked, color }
+    } else {
+      payload = { name, kind:'app', process: picked, color }
+    }
   } else {
     const domain=document.getElementById('siteDomIn').value.trim()
     if(!name||!domain) return
@@ -2441,9 +2458,16 @@ function mergeDeletedSessions(local, cloud) {
   })
   return [...map.values()]
 }
+// Newer updatedAt wins, so an edit made on one device (a rename, a Mac
+// process link) reaches the others; ties, including entries from before
+// updatedAt existed, keep the local copy as before.
 function mergeSites(local, cloud) {
   const map = new Map()
-  ;[...(cloud || []), ...(local || [])].forEach(s => map.set(s.domain, s))
+  ;(cloud || []).forEach(s => map.set(s.domain, s))
+  ;(local || []).forEach(s => {
+    const c = map.get(s.domain)
+    if (!c || (s.updatedAt || 0) >= (c.updatedAt || 0)) map.set(s.domain, s)
+  })
   return [...map.values()]
 }
 // A removed site only disappears from the device that removed it — Firestore
