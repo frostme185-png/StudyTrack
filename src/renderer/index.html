@@ -105,6 +105,9 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 
 /* Layout */
 .content{flex:1;overflow:hidden}
+.ax-banner{display:none;align-items:center;gap:12px;padding:9px 22px;border-bottom:1px solid var(--border);background:color-mix(in srgb, #f59e0b 14%, var(--bg));color:var(--text);font-size:var(--fs-md);flex-shrink:0}
+.ax-banner.show{display:flex}
+.ax-banner span{flex:1}
 .view{display:none;height:100%;overflow-y:auto;padding:18px 22px 22px;max-width:820px;margin:0 auto}
 #view-dash{max-width:1180px}
 
@@ -381,6 +384,13 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
     <button data-range="month" onclick="setOverviewRange('month')">Month</button>
     <button data-range="year" onclick="setOverviewRange('year')">Year</button>
   </div>
+</div>
+
+<!-- macOS only: without Accessibility there are no window titles, so website
+     entries silently track nothing. -->
+<div class="ax-banner" id="axBanner">
+  <span>StudyTrack needs the Accessibility permission to read window titles. Apps are still tracked; websites aren't until it's granted.</span>
+  <button class="btn" onclick="window.api.requestAccessibility()">Open settings</button>
 </div>
 
 <div class="content">
@@ -772,7 +782,12 @@ let editingDomain = null            // domain currently being edited in the Webs
 function setMethodLabel(method) {
   const el = document.getElementById('dbg-method')
   if (!el) return
-  el.textContent = method === 'native' ? '⚡ Native helper (fast)' : '🐢 PowerShell fallback'
+  el.textContent = method === 'native' ? '⚡ Native helper (fast)'
+    : method === 'osascript' ? '🐢 AppleScript fallback' : '🐢 PowerShell fallback'
+}
+
+function setAccessibility(trusted) {
+  document.getElementById('axBanner').classList.toggle('show', trusted === false)
 }
 
 // ── Init ─────────────────────────────────────────────────────
@@ -799,6 +814,8 @@ async function init() {
 
   setMethodLabel(appData.trackingMethod)
   window.api.on('tracking-method', setMethodLabel)
+  setAccessibility(appData.accessibility)
+  window.api.on('accessibility', setAccessibility)
 
   // ── Events from main process ──
   window.api.on('auto-track-update', payload => {

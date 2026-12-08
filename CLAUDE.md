@@ -157,32 +157,50 @@ There are no unit tests. Changes are verified by launching the real `main.js` un
 
 Gotchas: a stray `<harness-dir>.js` file next to the directory makes Electron load that file instead (it silently never runs); a killed run can leave orphan `electron.exe` processes that must be stopped before the next one; tests that need the foreground window will fight whatever the user is doing — don't steal focus repeatedly. Syntax-check the inline scripts by extracting each `<script>` block to an `.mjs` file and running `node --check`.
 
-On macOS the same harness works with `REAL_DATA="$HOME/Library/Application Support/studytrack/data.json"` (if that file doesn't exist yet, seed the fresh `userData` with an empty or exported `data.json`). Auto-track returns a fixed demo title there (see "Developing on macOS"), so anything touching `getActiveWindowInfo()`, `WINHELPER_CS` or the PowerShell scripts must still be checked on a Windows machine before tagging a release.
+On macOS the same harness works with `REAL_DATA="$HOME/Library/Application Support/studytrack/data.json"` (if that file doesn't exist yet, seed the fresh `userData` with an empty or exported `data.json`). Auto-track works there through the Swift helper (see "Developing on macOS"), but the Windows paths don't run, so anything touching `WINHELPER_CS`, the PowerShell scripts or the shared matching code (`matchSite()`, `parseProcTitle()`) must still be checked on a Windows machine before tagging a release.
 
 ## Developing on macOS
 
 ### First-time setup on a fresh clone
 
 1. `git clone https://github.com/frostme185-png/StudyTrack.git && cd StudyTrack` — `main` is the default branch and the one to work on.
-2. `npm install` (never copy `node_modules` from Windows — Electron's binary is per-OS).
+2. `npm install` (never copy `node_modules` from Windows — Electron's binary is per-OS). **Then re-sign Electron** (below), or macOS kills it on launch.
 3. Optional, for login/sync while developing: put `src/renderer/firebase-config.js` in place (copied by hand from a Windows checkout or extracted from an install's `app.asar`; never commit it, never paste it into chat). Without it everything except the Account tab works.
 4. `npm start` opens the app. `start.bat` is Windows-only (elevation), ignore it on Mac.
 5. Check that the repo secret `FIREBASE_CONFIG_JS` exists (`gh secret list`); the release workflow refuses to run without it. The owner sets it themselves: `gh secret set FIREBASE_CONFIG_JS < src/renderer/firebase-config.js`.
 
 **Don't sign in with the real account under `npm start` on the Mac** unless that's intended: the Mac then joins the device roster and pushes its rows (manual sessions, edits, tombstones) into the real cloud data. For UI/feature work use the test harness above, whose fresh `userData` has no Firebase session.
 
+### Electron gets blocked as "malware" (macOS 26)
+
+The Electron 31 darwin-arm64 zip is only ad-hoc signed, and on macOS 26 its signature fails verification (`code has no resources but signature indicates they must be present`). The binary is SIGKILLed on launch (exit 137), Gatekeeper shows a malware warning, and `dist/Electron.app` then disappears. Also seen: under Node 26, Electron's `install.js` exits before extraction finishes and never writes `path.txt`. Fix (re-run after every `npm install` that reinstalls Electron):
+
+```
+cd node_modules/electron
+rm -rf dist && mkdir dist
+ditto -x -k ~/Library/Caches/electron/*/electron-v31.7.7-darwin-arm64.zip dist
+mv -f dist/electron.d.ts . 2>/dev/null
+codesign --force --deep --sign - dist/Electron.app
+printf 'Electron.app/Contents/MacOS/Electron' > path.txt
+```
+
+Check with `./node_modules/.bin/electron --version`. The cached zip's checksum matches `checksums.json`, so the download isn't the problem.
+
 ### What works on macOS today (unpackaged, `npm start`)
 
-Main process already guards the Windows-only paths with `process.platform`:
-- `getActiveWindowInfo()` returns `{ proc: '', title: 'StudyTrack (non-Windows demo)' }` — nothing is auto-tracked.
-- `getRunningApps()` returns `[]` — the "Add app" picker is empty.
+- **Auto-track.** `getActiveWindowInfoMac()` runs a small Swift helper (`MACHELPER_SWIFT`). It's compiled with `swiftc` on first run into `$TMPDIR/studytrack_machelper` and cached by `MACHELPER_HASH`, the same self-invalidating scheme as `WINHELPER_HASH`. The frontmost app comes from `NSWorkspace` and the window title from Accessibility `AXFocusedWindow`/`AXTitle`, written as `proc\x01title`. Until the helper is built, or if the Command Line Tools are missing, it falls back to `osascript` (`OSA_FRONT`). `xcode-select -p` is checked first, because calling `/usr/bin/swiftc` without the CLT pops Apple's install dialog. Debug shows "Native helper" or "AppleScript fallback".
+- **`proc` is the bundle's executable name**, not `localizedName`: Apple's own apps get translated names under a Vietnamese locale. Claude is `Claude` on both OSes, so it matches. Chrome is `Google Chrome` and doesn't match a Windows `chrome` entry (plan step 2).
+- **Accessibility permission.** Without it the title is empty but `proc` still resolves, so app entries track and website entries don't. `checkAccessibility()` polls `systemPreferences.isTrustedAccessibilityClient` every 5s and sends `accessibility`. `index.html` shows `#axBanner` while it's `false`, with a button that prompts and opens the Accessibility pane (`request-accessibility`). The permission belongs to the responsible process: Terminal under `npm start` from a terminal, the app itself when packaged.
+- **"Add app" picker.** `getRunningAppsMac()` lists regular apps (helper `apps` mode, or System Events), excluding Electron, StudyTrack and Finder.
+- **Icons.** `ICON_PATH` is `assets/icon.png` on darwin, and the tray uses `assets/tray.png` + `tray@2x.png`. These are still the coloured icon, not a monochrome template image.
+- **Dock click** (`activate`) shows the hidden main window.
 - `compileWinHelperAsync()` (csc.exe), `setStartupTask()` (schtasks) and `setAppUserModelId` only run on win32.
 
-Works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync. Known gaps: the tray icon loads `assets/icon.ico`, which macOS `nativeImage` can't decode, so the menu-bar icon is blank; `syncLoginItem()` unpackaged would register the bare Electron binary as a login item if "Start on boot" is on — leave it off on the dev Mac.
+Also works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync. Known gap: `syncLoginItem()` unpackaged would register the bare Electron binary as a login item if "Start on boot" is on, so leave it off on the dev Mac.
 
 ### Plan: make the app run on macOS as well as Windows
 
-Not started. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
+Steps 1, 3 and 5 are done, and step 4 partly (PNG icons, no template tray image or `.icns` yet). See "What works on macOS today" above. Keep Windows behaviour byte-for-byte unchanged while doing this — every Windows install auto-updates to whatever ships. Suggested order:
 
 1. **Foreground window on darwin.** Return the same `{ proc, title }` shape and keep `\x01` as the separator. Fast path: a small Swift helper compiled with `swiftc` on first run and cached by content hash, mirroring `WINHELPER_CS`/`WINHELPER_HASH` (frontmost app via `NSWorkspace`, window title via Accessibility `AXFocusedWindow`/`AXTitle`). Fallback: `osascript` (System Events frontmost process + its front window name). Both need the **Accessibility** permission (System Settings → Privacy & Security); detect a denied permission and surface it in the UI instead of silently tracking nothing. Browsers: Chrome/Safari/Arc can give the actual URL via AppleScript, which is more reliable than title keywords — optional, but `matchSite()` would then need to accept a URL.
 2. **Process names differ per OS** (`chrome` vs `Google Chrome`, `Code` vs `Electron`…). An app entry's `domain` (`app:<process>`) is the session key, so the Mac must log the *same* key as Windows or one app's time splits into two rows. Add an optional per-platform match list on the site entry (e.g. `processMac`) used only by `matchSite()`, and keep `domain` unchanged. Don't use taxonomy aliases for this (they can't alias a tracked item's key, see "Subjects and label merges").
@@ -220,7 +238,7 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 ## Status (2026-12-08)
 
 - Latest release: **v1.5.2** (Unicode window titles, Report chart label/baseline fix), on top of 1.5.1's sidebar + bento Overview, History tab and typography tokens. Next release would be 1.5.3 — the first one built by the release workflow, so watch that run closely.
-- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: planned, not started (see "Developing on macOS").
+- Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: in progress. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. Steps 2, 4 (template tray/.icns), 6, 7 and 8 remain (see "Developing on macOS").
 - A manual `npm run release` must run from the git checkout, never from the install folder (default `%LOCALAPPDATA%\Programs\StudyTrack`, but the installer lets you pick another — one machine has it at `D:\StudyTrack`), which has no real `package.json`. Checkout and install locations differ per machine; find them rather than assuming.
 - Firestore security rules live in the Firebase Console; `firestore.rules` in the repo is a reference copy only (nothing deploys it). If you change the rules in the Console, update that file too.
 - The owner writes to Claude in Vietnamese; reply in Vietnamese. All in-app UI text stays English.

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, powerMonitor, screen, Notification, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, powerMonitor, screen, Notification, dialog, systemPreferences, shell } = require('electron')
 const path = require('path')
 const fs   = require('fs')
 const crypto = require('crypto')
@@ -168,7 +168,8 @@ function hoursSpread(seconds) {
 // ── Windows ───────────────────────────────────────────────────
 let mainWin = null, stickyWin = null, tray = null
 
-const ICON_PATH = path.join(__dirname, '../../assets/icon.ico')
+// macOS nativeImage can't decode .ico, which left the menu-bar icon blank.
+const ICON_PATH = path.join(__dirname, '../../assets', process.platform === 'darwin' ? 'icon.png' : 'icon.ico')
 
 function send(win, channel, data) {
   try { if (win && !win.isDestroyed()) win.webContents.send(channel, data) } catch {}
@@ -219,8 +220,11 @@ function createStickyWindow() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(ICON_PATH)
-  tray = new Tray(icon.resize({ width: 16, height: 16 }))
+  // tray.png has a tray@2x.png beside it, which nativeImage picks up on Retina.
+  const icon = process.platform === 'darwin'
+    ? nativeImage.createFromPath(path.join(__dirname, '../../assets/tray.png'))
+    : nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 })
+  tray = new Tray(icon)
   tray.setToolTip('StudyTrack')
   rebuildTrayMenu()
   tray.on('click', () => { if (mainWin) mainWin.show(); else createMainWindow() })
@@ -383,6 +387,7 @@ function parseProcTitle(raw) {
 }
 
 function getActiveWindowInfo(callback) {
+  if (process.platform === 'darwin') return getActiveWindowInfoMac(callback)
   if (process.platform !== 'win32') return callback({ proc: '', title: 'StudyTrack (non-Windows demo)' })
   if (winHelperExe) {
     return execFile(winHelperExe, ['title'], { timeout: 800, windowsHide: true }, (err, stdout) => callback(err ? { proc: '', title: '' } : parseProcTitle(stdout.toString())))
@@ -456,12 +461,138 @@ function parseAppList(raw) {
 }
 
 function getRunningApps(callback) {
+  if (process.platform === 'darwin') return getRunningAppsMac(callback)
   if (process.platform !== 'win32') return callback([])
   exec(
     `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${getPsAppsFile()}"`,
     { timeout: 4000, windowsHide: true },
     (err, stdout) => callback(err ? [] : parseAppList(stdout.toString()))
   )
+}
+
+// ── macOS window-info helper ───────────────────────────────────
+// Same shape as the Windows side: a small native helper compiled once and
+// cached by content hash (so editing MACHELPER_SWIFT self-invalidates the
+// cache, the WINHELPER_HASH lesson), with osascript as the slow fallback
+// until it's built or if it can't be. Output keeps the proc\x01title shape.
+// `proc` is the bundle's executable name, not localizedName: Apple's own apps
+// get translated names under a Vietnamese system locale, and `proc` ends up
+// in a tracked app's session key.
+// The window title comes from the Accessibility API, which needs the
+// Accessibility permission; without it the title is empty but `proc` still
+// resolves, so app entries keep tracking and only website entries go blind —
+// hence the permission is surfaced in the UI (see accessibility state below).
+// String.raw keeps Swift's \u{01} escape from being turned into a literal
+// control character by the JS template.
+const MACHELPER_SWIFT = String.raw`
+import AppKit
+import ApplicationServices
+
+let SEP = "\u{01}"
+let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "title"
+
+func procName(_ a: NSRunningApplication) -> String {
+  return a.executableURL?.lastPathComponent ?? a.localizedName ?? ""
+}
+
+if mode == "apps" {
+  for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular {
+    print(procName(a) + SEP + (a.localizedName ?? procName(a)))
+  }
+  exit(0)
+}
+
+guard let front = NSWorkspace.shared.frontmostApplication else { print(SEP); exit(0) }
+var title = ""
+let axApp = AXUIElementCreateApplication(front.processIdentifier)
+AXUIElementSetMessagingTimeout(axApp, 0.5)
+var win: CFTypeRef?
+if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &win) == .success, let w = win {
+  var t: CFTypeRef?
+  if AXUIElementCopyAttributeValue(w as! AXUIElement, kAXTitleAttribute as CFString, &t) == .success, let s = t as? String { title = s }
+}
+print(procName(front) + SEP + title)
+`.trim()
+
+const MACHELPER_HASH = crypto.createHash('md5').update(MACHELPER_SWIFT).digest('hex')
+let macHelperBin = null
+
+// A cold swiftc run takes ~30s, so this runs in the background and the
+// osascript fallback covers the gap. /usr/bin/swiftc is only a shim when the
+// Command Line Tools are missing — invoking it pops Apple's install dialog —
+// so `xcode-select -p` is checked first and a missing toolchain just stays on
+// the fallback.
+function compileMacHelperAsync() {
+  if (process.platform !== 'darwin') return
+  const dir      = app.getPath('temp')
+  const srcPath  = path.join(dir, 'studytrack_machelper.swift')
+  const binPath  = path.join(dir, 'studytrack_machelper')
+  const hashPath = path.join(dir, 'studytrack_machelper.hash')
+  const failFlag = path.join(dir, 'studytrack_machelper.failed')
+  let cacheIsCurrent = false
+  try { cacheIsCurrent = fs.existsSync(binPath) && fs.readFileSync(hashPath, 'utf8') === MACHELPER_HASH } catch {}
+  if (cacheIsCurrent) { macHelperBin = binPath; setTrackingMethod('native'); return }
+  setTrackingMethod('osascript')
+  // The fail marker carries the hash, so a fixed helper source gets retried.
+  try { if (fs.readFileSync(failFlag, 'utf8') === MACHELPER_HASH) return } catch {}
+  execFile('xcode-select', ['-p'], { timeout: 5000 }, err => {
+    if (err) { try { fs.writeFileSync(failFlag, MACHELPER_HASH) } catch {}; return }
+    try { fs.writeFileSync(srcPath, MACHELPER_SWIFT, 'utf8') } catch { return }
+    execFile('swiftc', ['-O', '-o', binPath, srcPath], { timeout: 180000 }, err2 => {
+      if (!err2 && fs.existsSync(binPath)) {
+        try { fs.writeFileSync(hashPath, MACHELPER_HASH) } catch {}
+        macHelperBin = binPath; setTrackingMethod('native')
+      } else {
+        try { fs.writeFileSync(failFlag, MACHELPER_HASH) } catch {}
+      }
+    })
+  })
+}
+
+const OSA_FRONT = `
+tell application "System Events"
+  set p to first application process whose frontmost is true
+  set n to name of p
+  set t to ""
+  try
+    set t to name of front window of p
+  end try
+end tell
+return n & (ASCII character 1) & t
+`.trim()
+
+function getActiveWindowInfoMac(callback) {
+  const done = (err, stdout) => callback(err ? { proc: '', title: '' } : parseProcTitle(stdout.toString()))
+  if (macHelperBin) return execFile(macHelperBin, ['title'], { timeout: 800 }, done)
+  execFile('osascript', ['-e', OSA_FRONT], { timeout: 1500 }, done)
+}
+
+// Mirrors PS_SCRIPT_APPS's exclusions: the app itself (Electron under
+// `npm start`) and the desktop shell aren't things anyone studies in.
+const MAC_EXCLUDE_PROCS = ['electron', 'studytrack', 'finder']
+
+function getRunningAppsMac(callback) {
+  const finish = list => callback(list.filter(a => !MAC_EXCLUDE_PROCS.includes(a.proc.toLowerCase())))
+  if (macHelperBin) {
+    return execFile(macHelperBin, ['apps'], { timeout: 4000 }, (err, stdout) => finish(err ? [] : parseAppList(stdout.toString())))
+  }
+  execFile('osascript', ['-e', 'tell application "System Events" to get name of every application process whose background only is false'],
+    { timeout: 4000 }, (err, stdout) => {
+      if (err) return finish([])
+      finish(stdout.toString().split(',').map(s => s.trim()).filter(Boolean).map(proc => ({ proc, title: proc })))
+    })
+}
+
+// Without the Accessibility permission macOS gives us no window titles at all,
+// which looks exactly like "nothing is being tracked". Polled because granting
+// it happens in System Settings with no event back to us.
+let axTrusted = null   // null off macOS
+function checkAccessibility() {
+  if (process.platform !== 'darwin') return
+  const now = systemPreferences.isTrustedAccessibilityClient(false)
+  if (now === axTrusted) return
+  axTrusted = now
+  send(mainWin, 'accessibility', axTrusted)
 }
 
 // ── Tracking state (all in main process) ─────────────────────
@@ -481,6 +612,9 @@ const MIN_VISIT_SECS = 30
 function startTracking() {
   if (trackInterval) return
   compileWinHelperAsync()   // build the fast native helper in the background
+  compileMacHelperAsync()
+  checkAccessibility()
+  if (process.platform === 'darwin') setInterval(checkAccessibility, 5000)
   // Poll every 1 second for responsive UI
   trackInterval = setInterval(tick, 1000)
 }
@@ -902,6 +1036,7 @@ ipcMain.handle('get-data', () => ({
   todaySeconds: todaySeconds() + todayLiveExtra,
   streak: streakDays(),
   trackingMethod,
+  accessibility: axTrusted,
   hostname: os.hostname(),   // default name for this device in the Account tab
 }))
 
@@ -917,6 +1052,14 @@ ipcMain.handle('save-settings', (_, s) => {
 
 // Running apps with a visible window — candidates for the "Add app to track"
 // picker, excluding ones already tracked (so re-adding shows as unavailable).
+// Registers the app in the Accessibility list (prompt) and opens that pane, so
+// granting it is one toggle rather than a hunt through System Settings.
+ipcMain.on('request-accessibility', () => {
+  if (process.platform !== 'darwin') return
+  systemPreferences.isTrustedAccessibilityClient(true)
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+})
+
 ipcMain.handle('get-running-apps', () => new Promise(resolve => {
   getRunningApps(apps => resolve(
     apps.filter(a => !appData.sites.some(s => s.kind === 'app' && s.process?.toLowerCase() === a.proc.toLowerCase()))
@@ -1179,7 +1322,9 @@ app.whenReady().then(() => {
   initAutoUpdater()
 })
 app.on('window-all-closed', () => {})
-app.on('activate',          () => { if (!mainWin) createMainWindow() })
+// Dock click on macOS. Closing only hides the window, so it usually still
+// exists and just needs showing.
+app.on('activate',          () => { if (mainWin) mainWin.show(); else createMainWindow() })
 app.on('before-quit',       () => {
   if (trackInterval) clearInterval(trackInterval)
   flushAutoSession('quit')
