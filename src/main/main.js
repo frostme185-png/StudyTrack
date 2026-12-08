@@ -473,10 +473,8 @@ function getRunningApps(callback) {
 }
 
 // ── macOS window-info helper ───────────────────────────────────
-// Same shape as the Windows side: a small native helper compiled once and
-// cached by content hash (so editing MACHELPER_SWIFT self-invalidates the
-// cache, the WINHELPER_HASH lesson), with osascript as the slow fallback
-// until it's built or if it can't be. Output keeps the proc\x01title shape.
+// Same shape as the Windows side: a small native helper (machelper.swift)
+// with osascript as the slow fallback. Output keeps the proc\x01title shape.
 // `proc` is the bundle's executable name, not localizedName: Apple's own apps
 // get translated names under a Vietnamese system locale, and `proc` ends up
 // in a tracked app's session key.
@@ -484,39 +482,11 @@ function getRunningApps(callback) {
 // Accessibility permission; without it the title is empty but `proc` still
 // resolves, so app entries keep tracking and only website entries go blind —
 // hence the permission is surfaced in the UI (see accessibility state below).
-// String.raw keeps Swift's \u{01} escape from being turned into a literal
-// control character by the JS template.
-const MACHELPER_SWIFT = String.raw`
-import AppKit
-import ApplicationServices
-
-let SEP = "\u{01}"
-let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "title"
-
-func procName(_ a: NSRunningApplication) -> String {
-  return a.executableURL?.lastPathComponent ?? a.localizedName ?? ""
-}
-
-if mode == "apps" {
-  for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular {
-    print(procName(a) + SEP + (a.localizedName ?? procName(a)))
-  }
-  exit(0)
-}
-
-guard let front = NSWorkspace.shared.frontmostApplication else { print(SEP); exit(0) }
-var title = ""
-let axApp = AXUIElementCreateApplication(front.processIdentifier)
-AXUIElementSetMessagingTimeout(axApp, 0.5)
-var win: CFTypeRef?
-if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &win) == .success, let w = win {
-  var t: CFTypeRef?
-  if AXUIElementCopyAttributeValue(w as! AXUIElement, kAXTitleAttribute as CFString, &t) == .success, let s = t as? String { title = s }
-}
-print(procName(front) + SEP + title)
-`.trim()
-
-const MACHELPER_HASH = crypto.createHash('md5').update(MACHELPER_SWIFT).digest('hex')
+// A packaged build ships the helper precompiled in Resources (built by
+// scripts/after-pack.js), so users don't need the Command Line Tools. A dev
+// run compiles it once and caches it by content hash, so editing the source
+// self-invalidates the cache (the WINHELPER_HASH lesson).
+const MACHELPER_SRC = path.join(__dirname, 'machelper.swift')
 let macHelperBin = null
 
 // A cold swiftc run takes ~30s, so this runs in the background and the
@@ -526,6 +496,11 @@ let macHelperBin = null
 // the fallback.
 function compileMacHelperAsync() {
   if (process.platform !== 'darwin') return
+  const bundled = path.join(process.resourcesPath, 'machelper')
+  if (app.isPackaged && fs.existsSync(bundled)) { macHelperBin = bundled; setTrackingMethod('native'); return }
+  let source
+  try { source = fs.readFileSync(MACHELPER_SRC, 'utf8') } catch { setTrackingMethod('osascript'); return }
+  const MACHELPER_HASH = crypto.createHash('md5').update(source).digest('hex')
   const dir      = app.getPath('temp')
   const srcPath  = path.join(dir, 'studytrack_machelper.swift')
   const binPath  = path.join(dir, 'studytrack_machelper')
@@ -539,7 +514,7 @@ function compileMacHelperAsync() {
   try { if (fs.readFileSync(failFlag, 'utf8') === MACHELPER_HASH) return } catch {}
   execFile('xcode-select', ['-p'], { timeout: 5000 }, err => {
     if (err) { try { fs.writeFileSync(failFlag, MACHELPER_HASH) } catch {}; return }
-    try { fs.writeFileSync(srcPath, MACHELPER_SWIFT, 'utf8') } catch { return }
+    try { fs.writeFileSync(srcPath, source, 'utf8') } catch { return }
     execFile('swiftc', ['-O', '-o', binPath, srcPath], { timeout: 180000 }, err2 => {
       if (!err2 && fs.existsSync(binPath)) {
         try { fs.writeFileSync(hashPath, MACHELPER_HASH) } catch {}
@@ -906,8 +881,11 @@ function streakDays() {
 // then asks the user to restart — never interrupts an active session by
 // restarting on its own. No-op when running unpackaged (npm start), since
 // electron-updater requires a real installed/signed app to apply updates to.
+// Not on macOS: electron-updater only applies updates to an app signed with a
+// Developer ID, and the Mac build is ad-hoc signed (see scripts/after-pack.js),
+// so it would download every release and then fail to install it.
 function initAutoUpdater() {
-  if (!app.isPackaged) return
+  if (!app.isPackaged || process.platform === 'darwin') return
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = false
 

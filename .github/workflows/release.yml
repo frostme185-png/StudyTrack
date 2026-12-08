@@ -1,5 +1,5 @@
 # Builds the Windows installer and publishes it as a GitHub Release whenever a
-# version tag (vX.Y.Z) is pushed. This replaces running `npm run release` by
+# version tag (vX.Y.Z) is pushed, then adds the macOS dmg to that release. This replaces running `npm run release` by
 # hand on a Windows machine: development happens on a Mac, which can't build
 # the installer without Wine (rcedit embeds the icon and the
 # requireAdministrator manifest into the .exe), and installed copies on every
@@ -7,7 +7,7 @@
 #
 # One-time setup: repo secret FIREBASE_CONFIG_JS = the full contents of
 # src/renderer/firebase-config.js (gitignored, so the checkout lacks it).
-name: Release (Windows)
+name: Release
 
 on:
   push:
@@ -103,3 +103,66 @@ jobs:
             if (!names.includes("latest.yml")) problems.push("no latest.yml asset")
             if (problems.length) { console.log("::error::" + problems.join("; ")); process.exit(1) }
           '
+
+  # Runs only after the Windows release is published, and only uploads to it,
+  # so a failure here never holds back the Windows update. The Mac build is
+  # ad-hoc signed (no Developer ID, see scripts/after-pack.js), so there's no
+  # latest-mac.yml and no auto-update: Macs install the dmg by hand. A failed
+  # run can be re-run on its own; the upload replaces an earlier dmg.
+  release-mac:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # Same check as the Windows job: a build without it can't sync.
+      - name: Write firebase-config.js from secret
+        env:
+          FIREBASE_CONFIG_JS: ${{ secrets.FIREBASE_CONFIG_JS }}
+        run: |
+          if [ -z "$FIREBASE_CONFIG_JS" ]; then
+            echo "::error::Repo secret FIREBASE_CONFIG_JS is missing (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          printf '%s\n' "$FIREBASE_CONFIG_JS" > src/renderer/firebase-config.js
+          if grep -q PASTE_ME src/renderer/firebase-config.js || ! grep -q 'export const firebaseConfig' src/renderer/firebase-config.js; then
+            echo "::error::FIREBASE_CONFIG_JS doesn't look like a filled-in firebase-config.js."
+            exit 1
+          fi
+          cp src/renderer/firebase-config.js "$RUNNER_TEMP/firebase-config.mjs"
+          node --check "$RUNNER_TEMP/firebase-config.mjs"
+
+      - run: npm ci
+
+      # CSC_IDENTITY_AUTO_DISCOVERY=false: never pick up a stray certificate
+      # from the runner's keychain; signing is the ad-hoc step in after-pack.js.
+      - name: Build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build:mac
+
+      - name: Verify the build
+        run: |
+          set -e
+          v=${GITHUB_REF_NAME#v}
+          app=dist/mac-arm64/StudyTrack.app
+          npx --yes @electron/asar@3.2.13 list "$app/Contents/Resources/app.asar" | grep -q 'firebase-config.js' \
+            || { echo "::error::app.asar has no firebase-config.js"; exit 1; }
+          codesign --verify --deep --strict "$app" \
+            || { echo "::error::StudyTrack.app signature doesn't verify; Apple Silicon would kill it on launch"; exit 1; }
+          [ -x "$app/Contents/Resources/machelper" ] \
+            || { echo "::error::machelper missing from Resources"; exit 1; }
+          [ -f "dist/StudyTrack-$v-arm64.dmg" ] \
+            || { echo "::error::dist/StudyTrack-$v-arm64.dmg was not built"; exit 1; }
+
+      - name: Upload the dmg to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          gh release upload "$GITHUB_REF_NAME" "dist/StudyTrack-$v-arm64.dmg" --clobber
