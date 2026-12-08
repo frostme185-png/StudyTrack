@@ -1279,6 +1279,41 @@ ipcMain.handle('manual-state', () => manualState())
 ipcMain.on('window-minimize', () => mainWin?.minimize())
 ipcMain.on('window-maximize', () => mainWin?.isMaximized() ? mainWin.unmaximize() : mainWin?.maximize())
 ipcMain.on('window-close',    () => mainWin?.hide())
+
+// macOS only. Without our own menu Electron installs its default one, whose
+// Close (⌘W) destroys the main window: the cloud sync interval lives in that
+// renderer, so sync stopped until the window was reopened, and ⌘W on the
+// widget left showSticky on with no widget. Close here does what the
+// titlebar and widget ✕ buttons do. Edit is required for ⌘C/⌘V in inputs.
+// Reload and DevTools stay out of packaged builds.
+function buildMacMenu() {
+  if (process.platform !== 'darwin') return
+  const openSettings = () => {
+    if (!mainWin) createMainWindow()
+    mainWin.show()
+    mainWin.webContents.executeJavaScript("gotoView('cfg', document.querySelector('.nav[data-view=cfg]'))").catch(() => {})
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: app.name, submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      { label: 'Settings…', accelerator: 'Cmd+,', click: openSettings },
+      { type: 'separator' },
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' },
+    ] },
+    { role: 'editMenu' },
+    ...(app.isPackaged ? [] : [{ label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }] }]),
+    { label: 'Window', submenu: [
+      { role: 'minimize' },
+      { label: 'Close', accelerator: 'Cmd+W', click: (_, win) => {
+        if (win && win === stickyWin) setStickyEnabled(false)
+        else mainWin?.hide()
+      } },
+    ] },
+  ]))
+}
 ipcMain.on('toggle-sticky',   () => setStickyEnabled(!stickyWin))
 ipcMain.on('open-main',       () => { if (mainWin) mainWin.show(); else createMainWindow() })
 // ✕ on the widget just flips the same persisted setting the Settings toggle
@@ -1334,6 +1369,7 @@ app.whenReady().then(() => {
   // A packaged Mac build takes its Dock icon from icon.icns; under `npm start`
   // the process is Electron.app, which would show Electron's logo.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(ICON_PATH)
+  buildMacMenu()
   // Clears the duplicate entry left by older versions on existing installs.
   // Packaged only, so a dev run never points the login item at electron.exe.
   if (app.isPackaged) syncLoginItem(!!appData.settings.startOnBoot)

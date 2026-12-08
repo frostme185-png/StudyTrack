@@ -14,7 +14,7 @@ No framework, no bundler, no TypeScript — plain HTML/CSS/JS in the renderer, p
 
 - `src/main/main.js` — single file containing everything in the main process: data load/save, the 1s auto-track polling loop, the manual timer's clock, native helper compilation, IPC handlers, tray, sticky widget lifecycle, daily reminder notifications, auto-updater.
 - `src/main/preload.js` — contextBridge API exposed to renderers as `window.api`.
-- `src/renderer/index.html` — main window, all in one file (inline `<style>` + `<script>`). A left sidebar navigates Overview / History / Subjects / Tracked apps / Settings (Ctrl+1…5); Account is reached from the sync status at the bottom of the sidebar, Debug from Settings → Advanced. See "Overview layout" below.
+- `src/renderer/index.html` — main window, all in one file (inline `<style>` + `<script>`). A left sidebar navigates Overview / History / Subjects / Tracked apps / Settings (Ctrl+1…5, ⌘1…5 on macOS, where the sidebar labels switch to match); Account is reached from the sync status at the bottom of the sidebar, Debug from Settings → Advanced. See "Overview layout" below.
 - `src/renderer/sticky.html` — floating widget: progress ring, mascot emoji, level icon, collapsible badge strip, running-manual-timer display, 6 themes.
 - `src/renderer/shared.js` and `src/renderer/achievements.js` — plain `<script src>` includes loaded by **both** renderers, in that order, before their own inline scripts. With no build step this is the only way the two pages share code. `shared.js` holds `dateStr`/`todayStr`/`studyNow`/`setDayStartHour`/`monthStr`, `sessionKey`, `fmtClock` and `ACCENT_COLORS`; put anything else both pages need here rather than copying it.
 - `src/renderer/tokens.css` — typography tokens linked by both pages (see Conventions).
@@ -200,7 +200,12 @@ Check with `./node_modules/.bin/electron --version`. The cached zip's checksum m
   - `assets/trayTemplate.png` + `@2x`, a monochrome menu-bar glyph that macOS recolours for light/dark menu bars because the name ends in `Template`.
 
   Like the badge icons, edit the script and re-run `node assets/icons/generate.js` instead of editing the outputs (it rasterises with `sips` and `iconutil`). Windows still uses `icon.ico` unchanged.
-- **Dock click** (`activate`) shows the hidden main window.
+- **Dock click** (`activate`) shows the hidden main window. The Dock icon stays while the window is hidden, as in most Mac apps. It isn't a menu-bar-only app (`app.dock.hide()`).
+- **App menu** (`buildMacMenu()`, darwin only):
+  - Without our own menu, Electron's default one applies. Its ⌘W destroyed the main window, and with it the renderer that runs the cloud-sync interval, so sync stopped until the window was reopened. ⌘W on the widget also left `showSticky` on with no widget.
+  - Close (⌘W) now does what the ✕ buttons do: it hides the main window or turns the widget off through `setStickyEnabled(false)`.
+  - The Edit menu is what makes ⌘C/⌘V work in inputs. Settings… is ⌘, and Quit is ⌘Q (`before-quit` banks both sessions).
+  - Reload/DevTools appear only unpackaged.
 - `compileWinHelperAsync()` (csc.exe), `setStartupTask()` (schtasks) and `setAppUserModelId` only run on win32.
 
 Also works normally: dashboard, History, Subjects, Settings, manual timer, widget, idle detection (`powerMonitor`), sync. Known gap: `syncLoginItem()` unpackaged would register the bare Electron binary as a login item if "Start on boot" is on, so leave it off on the dev Mac.

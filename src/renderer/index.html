@@ -848,10 +848,13 @@ async function init() {
 
   window.api.on('settings-updated', s => { settings = s; goalH = s.goalHours || 3; applySettings() })
 
-  // Ctrl+1…5 → the sidebar pages, in order.
+  // Ctrl+1…5 → the sidebar pages, in order; ⌘1…5 on a Mac, where Ctrl+digit
+  // isn't how any app switches pages.
   const NAV_KEYS = ['dash', 'history', 'subjects', 'sites', 'cfg']
+  const isMac = appData.platform === 'darwin'
+  if (isMac) document.querySelectorAll('.nav .nk').forEach(k => { k.textContent = k.textContent.replace('Ctrl ', '⌘') })
   document.addEventListener('keydown', e => {
-    if (!e.ctrlKey || e.altKey || e.shiftKey) return
+    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
     const id = NAV_KEYS[+e.key - 1]
     if (!id) return
     e.preventDefault()
