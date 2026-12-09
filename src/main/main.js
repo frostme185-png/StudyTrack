@@ -208,12 +208,29 @@ const STICKY_W = 200, STICKY_H_COMPACT = 258, STICKY_H_EXPANDED = 258 + 122
 function createStickyWindow() {
   const x = appData.settings.stickyX ?? 40
   const y = appData.settings.stickyY ?? 40
-  stickyWin = new BrowserWindow({
-    width: STICKY_W, height: STICKY_H_COMPACT, x, y,
-    frame: false, transparent: true, alwaysOnTop: true,
-    resizable: false, skipTaskbar: true, hasShadow: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
-  })
+  const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  stickyWin = process.platform === 'darwin'
+    // macOS: styled after the system's desktop widgets. A transparent window
+    // can only blur its own web content, never the desktop behind it, so the
+    // window is opaque-with-vibrancy instead: the real system material, the
+    // system's rounded corners and shadow. It stays among ordinary windows
+    // unless settings.stickyOnTop asks for the old floating overlay. The
+    // system widgets' own layer (above the desktop icons, below windows)
+    // isn't reachable: Electron's type 'desktop' puts the window under the
+    // desktop, where it can't be clicked. Toggling recreates the window
+    // (save-settings) so every option is set at creation.
+    ? new BrowserWindow({
+        width: STICKY_W, height: STICKY_H_COMPACT, x, y,
+        frame: false, transparent: false, backgroundColor: '#00000000',
+        vibrancy: 'popover', visualEffectState: 'active', roundedCorners: true,
+        alwaysOnTop: !!appData.settings.stickyOnTop,
+        resizable: false, skipTaskbar: true, hasShadow: true, webPreferences,
+      })
+    : new BrowserWindow({
+        width: STICKY_W, height: STICKY_H_COMPACT, x, y,
+        frame: false, transparent: true, alwaysOnTop: true,
+        resizable: false, skipTaskbar: true, hasShadow: true, webPreferences,
+      })
   stickyWin.loadFile(path.join(__dirname, '../renderer/sticky.html'))
   stickyWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
   stickyWin.on('closed', () => { stickyWin = null; rebuildTrayMenu() })
@@ -1058,8 +1075,10 @@ ipcMain.handle('get-data', () => ({
 
 ipcMain.handle('save-settings', (_, s) => {
   const stickyWasEnabled = appData.settings.showSticky
+  const onTopChanged = !!s.stickyOnTop !== !!appData.settings.stickyOnTop
   appData.settings = s; saveData(appData); rebuildTrayMenu()
   if (!!s.showSticky !== !!stickyWasEnabled) setStickyEnabled(!!s.showSticky)
+  else if (onTopChanged && process.platform === 'darwin' && stickyWin) { setStickyEnabled(false); setStickyEnabled(true) }
   send(stickyWin, 'settings-updated', s)
   syncLoginItem(!!s.startOnBoot)
   if (!s.autoTrack) flushAutoSession('settings-off')

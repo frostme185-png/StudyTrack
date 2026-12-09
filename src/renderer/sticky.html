@@ -16,6 +16,16 @@
 }}
 html,body{background:transparent;font-family:var(--font);width:200px;height:258px;overflow:hidden;user-select:none}
 html.fit,html.fit body{height:auto}
+/* macOS: the window itself supplies the system material, rounded corners and
+   shadow (createStickyWindow), so the card drops its own. The default theme
+   lets the material show through; the others keep their fills. */
+html.mac .widget{border:none;border-radius:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+html.mac body[data-theme="minimal"] .widget{background:transparent}
+/* The material's grey shifts with the wallpaper behind it, so solid greys lose
+   contrast; translucent label colours, like the system's own, keep it. */
+html.mac body[data-theme="minimal"]{--text:rgba(0,0,0,.85);--text2:rgba(0,0,0,.6);--text3:rgba(0,0,0,.45);--bg2:rgba(0,0,0,.08);--border:rgba(0,0,0,.1)}
+@media(prefers-color-scheme:dark){html.mac body[data-theme="minimal"]{--text:rgba(255,255,255,.92);--text2:rgba(255,255,255,.68);--text3:rgba(255,255,255,.5);--bg2:rgba(255,255,255,.12);--border:rgba(255,255,255,.12)}}
+html.mac body[data-theme="glass"] .widget{background:rgba(10,10,14,0.35);border:none}
 /* Actual height is set inline by toggleBadgeStrip() (needs to match the OS
    window resize done in main.js's 'set-sticky-expanded' handler — STICKY_H_
    COMPACT/EXPANDED there must stay in sync with the 258/380 used here). */
@@ -438,7 +448,7 @@ function fitWindowToCard() {
 
 async function init() {
   const data  = await window.api.getData()
-  if (data.platform === 'darwin') fitWindowToCard()
+  if (data.platform === 'darwin') { document.documentElement.classList.add('mac'); fitWindowToCard() }
   goalSecs    = (data.settings?.goalHours || 3) * 3600
   setDayStartHour(data.settings?.dayStartHour)
   savedSecs   = data.todaySeconds || 0

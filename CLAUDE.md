@@ -206,6 +206,10 @@ Check with `./node_modules/.bin/electron --version`. The cached zip's checksum m
   - `assets/trayTemplate.png` + `@2x`, a monochrome menu-bar glyph that macOS recolours for light/dark menu bars because the name ends in `Template`.
 
   Like the badge icons, edit the script and re-run `node assets/icons/generate.js` instead of editing the outputs (it rasterises with `sips` and `iconutil`). Windows still uses `icon.ico` unchanged.
+- **Widget** (`createStickyWindow()` darwin branch, `html.mac` in `sticky.html`), styled after the system's desktop widgets:
+  - The window is opaque with `vibrancy: 'popover'` (`visualEffectState: 'active'`) and `roundedCorners`, so the system supplies the blurred material, corners and shadow. A transparent window can only blur its own web content, never the desktop behind it. The card drops its own border, radius and shadow there, and the default (`minimal`) theme lets the material show through with translucent label colours, because solid greys lost contrast as the material shifted with the wallpaper.
+  - It's an ordinary-level window, behind whatever window is in use. `settings.stickyOnTop` (Settings → Display, Mac only) restores the always-on-top overlay; toggling it recreates the window in `save-settings`. Electron's `type: 'desktop'` was tried for a real desktop-widget layer: it puts the window below the desktop, where it can't be clicked.
+  - The window follows the card's real height (`fitWindowToCard()` → `set-sticky-height`), because the 258/380px heights were measured against Windows fonts and left an empty band under the card on the Mac. Windows keeps the transparent always-on-top window and fixed heights.
 - **Dock click** (`activate`) shows the hidden main window. The Dock icon stays while the window is hidden, as in most Mac apps. It isn't a menu-bar-only app (`app.dock.hide()`).
 - **App menu** (`buildMacMenu()`, darwin only):
   - Without our own menu, Electron's default one applies. Its ⌘W destroyed the main window, and with it the renderer that runs the cloud-sync interval, so sync stopped until the window was reopened. ⌘W on the widget also left `showSticky` on with no widget.

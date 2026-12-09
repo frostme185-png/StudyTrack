@@ -649,6 +649,10 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
         <div><div class="s-lbl">Floating widget</div><div class="s-sub">Always-on-top timer overlay</div></div>
         <button class="tog on" id="tog-sticky" onclick="toggleSetting('showSticky',this)"><div class="tog-th"></div></button>
       </div>
+      <div class="s-row" id="stickyOnTopRow" style="display:none">
+        <div><div class="s-lbl">Keep widget above windows</div><div class="s-sub">Off: it stays behind the window you're using, like a desktop widget</div></div>
+        <button class="tog off" id="tog-sticky-top" onclick="toggleSetting('stickyOnTop',this)"><div class="tog-th"></div></button>
+      </div>
       <div class="s-row">
         <div><div class="s-lbl">Streak color</div><div class="s-sub">Calendar & focus heatmap intensity</div></div>
         <div class="swatches" id="streakSwatches"></div>
@@ -2363,6 +2367,8 @@ function applySettings() {
   buildDayStartSelect()
   document.getElementById('goalVal').textContent=goalH+'h'
   syncToggle('tog-sticky',settings.showSticky!==false)
+  syncToggle('tog-sticky-top',!!settings.stickyOnTop)
+  document.getElementById('stickyOnTopRow').style.display = appData.platform === 'darwin' ? '' : 'none'
   document.getElementById('pinWidgetBtn').classList.toggle('pin-on', settings.showSticky!==false)
   syncToggle('tog-auto',settings.autoTrack!==false)
   syncToggle('tog-idle',settings.idlePause!==false)
