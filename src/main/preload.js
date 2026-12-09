@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('api', {
   stickyDragStart: () => ipcRenderer.send('sticky-drag-start'),
   stickyDragEnd:   () => ipcRenderer.send('sticky-drag-end'),
   setStickyExpanded: (expanded) => ipcRenderer.send('set-sticky-expanded', expanded),
+  setStickyHeight: (h) => ipcRenderer.send('set-sticky-height', h),
   requestAccessibility: () => ipcRenderer.send('request-accessibility'),
 
   on:  (ch, fn) => {

@@ -15,6 +15,7 @@
   --text:#f0f0f0;--text2:#aaa;--text3:#666;--border:rgba(255,255,255,0.11);
 }}
 html,body{background:transparent;font-family:var(--font);width:200px;height:258px;overflow:hidden;user-select:none}
+html.fit,html.fit body{height:auto}
 /* Actual height is set inline by toggleBadgeStrip() (needs to match the OS
    window resize done in main.js's 'set-sticky-expanded' handler — STICKY_H_
    COMPACT/EXPANDED there must stay in sync with the 258/380 used here). */
@@ -286,9 +287,10 @@ async function refreshAchievements() {
 function toggleBadgeStrip() {
   badgesOpen = !badgesOpen
   document.body.classList.toggle('badges-open', badgesOpen)
+  document.getElementById('badgesToggleBtn').classList.toggle('open', badgesOpen)
+  if (fitWindow) return
   document.documentElement.style.height = badgesOpen ? '380px' : '258px'
   document.body.style.height = badgesOpen ? '380px' : '258px'
-  document.getElementById('badgesToggleBtn').classList.toggle('open', badgesOpen)
   window.api.setStickyExpanded(badgesOpen)
 }
 
@@ -422,8 +424,21 @@ document.querySelector('.hd').addEventListener('mousedown', e => {
 document.addEventListener('mouseup', () => window.api.stickyDragEnd())
 
 // ── Init ─────────────────────────────────────────────────────
+// macOS: the 258/380 window heights were measured against Windows fonts. The
+// Mac's render shorter, which left an empty transparent band under the card,
+// so there the window follows the card's real height instead (this also
+// covers the badge strip's open/close animation). Windows keeps fixed sizes.
+let fitWindow = false
+function fitWindowToCard() {
+  fitWindow = true
+  document.documentElement.classList.add('fit')
+  const card = document.getElementById('widgetRoot')
+  new ResizeObserver(() => window.api.setStickyHeight(card.getBoundingClientRect().height)).observe(card)
+}
+
 async function init() {
   const data  = await window.api.getData()
+  if (data.platform === 'darwin') fitWindowToCard()
   goalSecs    = (data.settings?.goalHours || 3) * 3600
   setDayStartHour(data.settings?.dayStartHour)
   savedSecs   = data.todaySeconds || 0

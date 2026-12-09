@@ -1332,6 +1332,14 @@ ipcMain.on('set-sticky-expanded', (_, expanded) => {
   const b = stickyWin.getBounds()
   stickyWin.setBounds({ x: b.x, y: b.y, width: STICKY_W, height: expanded ? STICKY_H_EXPANDED : STICKY_H_COMPACT })
 })
+// macOS only: the widget reports its card's height (see fitWindowToCard() in
+// sticky.html), since fonts there leave the fixed heights too tall.
+ipcMain.on('set-sticky-height', (_, h) => {
+  if (process.platform !== 'darwin' || !stickyWin || stickyWin.isDestroyed()) return
+  const height = Math.max(100, Math.min(STICKY_H_EXPANDED, Math.ceil(Number(h) || 0)))
+  const b = stickyWin.getBounds()
+  if (b.height !== height) stickyWin.setBounds({ x: b.x, y: b.y, width: STICKY_W, height })
+})
 // ── Manual drag for sticky widget ──────────────────────────────
 // Native -webkit-app-region:drag freezes the transparent/blurred widget's
 // content mid-move on Windows (OS move loop blocks Chromium repaint until
