@@ -2463,6 +2463,30 @@ function mergeDeletedSessions(local, cloud) {
   })
   return [...map.values()]
 }
+// A device's first sync with an account that already has data adopts the
+// account's tracked list instead of merging its own into it. Every merge here
+// is a union, so a fresh install's sample sites (Coursera, YouTube…) used to
+// spread to every device on login, and YouTube would then count any video as
+// study everywhere. On first join a local site is kept only if this device
+// has logged time on it and the account doesn't have it; cloud copies win for
+// the rest, and the cloud's subjects win. Nothing local is tombstoned, so no
+// other device loses anything. This device's own session rows still go up.
+// "First" means the account doesn't know this device yet: not in the roster
+// and no rows of its own. That keeps devices that were already syncing (and
+// this one after its first push) on the ordinary union. An empty account gets
+// the ordinary union too, i.e. this device's data is pushed up as is.
+function joinView(fresh, cloud) {
+  const id = fresh.settings?.deviceId
+  const cloudSites = cloud.sites || [], cloudSessions = cloud.sessions || []
+  const hasData = cloudSites.length > 0 || cloudSessions.length > 0
+  const known = !!(cloud.devices && cloud.devices[id]) || cloudSessions.some(s => s.device === id)
+  const firstJoin = hasData && !known
+  if (!firstJoin) return { firstJoin, sites: fresh.sites || [] }
+  const inCloud = new Set(cloudSites.map(s => s.domain))
+  const logged  = new Set((fresh.sessions || []).map(s => s.domain))
+  return { firstJoin, sites: (fresh.sites || []).filter(s => !inCloud.has(s.domain) && logged.has(s.domain)) }
+}
+
 // Newer updatedAt wins, so an edit made on one device (a rename, a Mac
 // process link) reaches the others; ties, including entries from before
 // updatedAt existed, keep the local copy as before.
@@ -2517,9 +2541,10 @@ async function syncWithCloud(uid) {
     const ref = doc(db, 'users', uid)
     const snap = await getDoc(ref)
     const cloud = snap.exists() ? snap.data() : { sites: [], sessions: [] }
+    const join = joinView(fresh, cloud)
     const mergedDeletedSites    = mergeDeletedSites(fresh.deletedSites || [], cloud.deletedSites || [])
     const deadDomains           = new Set(mergedDeletedSites.map(d => d.domain))
-    const mergedSites           = mergeSites(fresh.sites || [], cloud.sites || []).filter(s => !deadDomains.has(s.domain))
+    const mergedSites           = mergeSites(join.sites, cloud.sites || []).filter(s => !deadDomains.has(s.domain))
     const mergedDeletedSessions = mergeDeletedSessions(fresh.deletedSessions || [], cloud.deletedSessions || [])
     const deadAt                = new Map()
     mergedDeletedSessions.forEach(d => { if (!deadAt.has(d.key) || d.deletedAt > deadAt.get(d.key)) deadAt.set(d.key, d.deletedAt) })
@@ -2530,7 +2555,8 @@ async function syncWithCloud(uid) {
     // Subjects/merges are one small settings-like object edited by hand, so
     // whole-object last-writer-wins is enough — no per-field merge.
     const localTax = fresh.taxonomy || { updatedAt: 0 }
-    const mergedTaxonomy = (cloud.taxonomy?.updatedAt || 0) > (localTax.updatedAt || 0) ? cloud.taxonomy : localTax
+    const mergedTaxonomy = join.firstJoin && cloud.taxonomy ? cloud.taxonomy
+      : (cloud.taxonomy?.updatedAt || 0) > (localTax.updatedAt || 0) ? cloud.taxonomy : localTax
     // Earned badges: union, earliest date wins — same rule as main.js's mergeEarnedBadges().
     const mergedBadges = { ...(fresh.earnedBadges || {}) }
     for (const [id, t] of Object.entries(cloud.earnedBadges || {})) if (!mergedBadges[id] || t < mergedBadges[id]) mergedBadges[id] = t
