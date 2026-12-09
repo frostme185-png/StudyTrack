@@ -139,11 +139,37 @@ jobs:
 
       - run: npm ci
 
+      # Every Mac release must be signed by the same self-signed certificate:
+      # Squirrel.Mac only installs an update signed like the running app, and
+      # macOS keeps the Accessibility grant only for the same signature. A
+      # build signed by anything else would strand every Mac on its version,
+      # so a missing secret fails the job.
+      - name: Import the signing certificate
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MAC_CERT_P12" ] || [ -z "$MAC_CERT_PASSWORD" ]; then
+            echo "::error::Repo secrets MAC_CERT_P12 / MAC_CERT_PASSWORD are missing (see CLAUDE.md, macOS signing)."
+            exit 1
+          fi
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kp=$(openssl rand -hex 16)
+          printf '%s' "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$kc" > /dev/null
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "STUDYTRACK_MAC_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+
       # CSC_IDENTITY_AUTO_DISCOVERY=false: never pick up a stray certificate
-      # from the runner's keychain; signing is the ad-hoc step in after-pack.js.
+      # from the runner's keychain; signing is done in after-pack.js.
       - name: Build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          STUDYTRACK_MAC_IDENTITY: StudyTrack Self-Signed
         run: npm run build:mac
 
       - name: Verify the build
@@ -159,10 +185,22 @@ jobs:
             || { echo "::error::machelper missing from Resources"; exit 1; }
           [ -f "dist/StudyTrack-$v-arm64.dmg" ] \
             || { echo "::error::dist/StudyTrack-$v-arm64.dmg was not built"; exit 1; }
+          # The certificate's SHA-1. Signed by anything else, this version
+          # couldn't update installed Macs.
+          codesign -d -r- "$app" 2>&1 | grep -q 'certificate root = H"403b1fad4f18790e4d7f0a9068e0b6a332700f6a"' \
+            || { echo "::error::StudyTrack.app isn't signed by the StudyTrack Self-Signed certificate"; exit 1; }
+          [ -f "dist/StudyTrack-$v-arm64-mac.zip" ] && [ -f "dist/StudyTrack-$v-arm64-mac.zip.blockmap" ] \
+            || { echo "::error::the update zip or its blockmap was not built"; exit 1; }
+          grep -q "^version: $v$" dist/latest-mac.yml \
+            || { echo "::error::dist/latest-mac.yml doesn't name $v"; exit 1; }
 
-      - name: Upload the dmg to the release
+      # latest-mac.yml goes last: installed Macs look for it, so the zip it
+      # points at must already be there.
+      - name: Upload the dmg and the update files to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v=${GITHUB_REF_NAME#v}
-          gh release upload "$GITHUB_REF_NAME" "dist/StudyTrack-$v-arm64.dmg" --clobber
+          gh release upload "$GITHUB_REF_NAME" "dist/StudyTrack-$v-arm64.dmg" \
+            "dist/StudyTrack-$v-arm64-mac.zip" "dist/StudyTrack-$v-arm64-mac.zip.blockmap" --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/latest-mac.yml --clobber

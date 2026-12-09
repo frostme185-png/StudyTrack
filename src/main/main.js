@@ -902,11 +902,17 @@ function streakDays() {
 // Developer ID, and the Mac build is ad-hoc signed (see scripts/after-pack.js),
 // so it would download every release and then fail to install it.
 function initAutoUpdater() {
-  if (!app.isPackaged || process.platform === 'darwin') return
+  if (!app.isPackaged) return
+  // macOS updates through Squirrel.Mac, which installs a version only if it is
+  // signed by the same certificate as the running one (scripts/after-pack.js).
+  // An ad-hoc local build fails that check; the error is ignored like a
+  // failed check.
+  if (process.platform === 'darwin') autoUpdater.on('error', () => {})
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = false
+  autoUpdater.autoInstallOnAppQuit = process.platform === 'darwin'
 
   autoUpdater.on('update-downloaded', () => {
+    if (process.platform === 'darwin') return notifyUpdateReadyMac()
     dialog.showMessageBox({
       type: 'info',
       title: 'StudyTrack',
@@ -921,6 +927,21 @@ function initAutoUpdater() {
   })
 
   autoUpdater.checkForUpdates().catch(() => {})   // silent — no internet / no releases yet is fine
+}
+
+// macOS: a notification, not the Windows dialog. In the packaged Mac app that
+// dialog resolved at once with "Restart now" before anyone clicked, so an
+// update restarted the app on its own. The update also installs whenever the
+// app next quits (autoInstallOnAppQuit), so ignoring this loses nothing.
+let updateNotification = null   // kept referenced so the click handler survives GC
+function notifyUpdateReadyMac() {
+  if (!Notification.isSupported()) return
+  updateNotification = new Notification({
+    title: 'StudyTrack update ready',
+    body: 'Click to restart and install it now. Otherwise it installs the next time StudyTrack quits.',
+  })
+  updateNotification.on('click', () => autoUpdater.quitAndInstall())
+  updateNotification.show()
 }
 
 // ── Daily reminder ────────────────────────────────────────────

@@ -26,7 +26,11 @@
     "afterPack": "scripts/after-pack.js",
     "mac": {
       "icon": "assets/icon.icns",
-      "target": "dmg",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "StudyTrack-${version}-${arch}-mac.${ext}",
       "category": "public.app-category.education",
       "identity": null,
       "extendInfo": {
