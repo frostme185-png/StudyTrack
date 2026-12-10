@@ -12,6 +12,15 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Re-runs only the macOS job for a release that already exists, with this
+  # workflow from main. A failed Mac job can't simply be re-run once the
+  # workflow itself needed a fix: a re-run uses the tagged commit's workflow,
+  # and tags never move.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build the macOS files for (e.g. v1.5.8)
+        required: true
 
 permissions:
   contents: write
@@ -22,6 +31,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     defaults:
       run:
@@ -111,9 +121,22 @@ jobs:
   # run can be re-run on its own; the upload replaces an earlier dmg.
   release-mac:
     needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.release.result == 'skipped')) }}
     runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check the release exists and matches package.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$RELEASE_TAG" ] || { echo "::error::$RELEASE_TAG doesn't match package.json version $v"; exit 1; }
+          gh release view "$RELEASE_TAG" > /dev/null || { echo "::error::Release $RELEASE_TAG doesn't exist"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
@@ -162,6 +185,12 @@ jobs:
           security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$kc" > /dev/null
           rm "$RUNNER_TEMP/cert.p12"
+          # On the runner, codesign found no identity in a keychain it was only
+          # pointed at with --keychain (v1.5.8's first Mac build), though the
+          # same works on a dev Mac. Putting the keychain on the search list
+          # and signing by the certificate's hash is the usual CI setup.
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$kc"
           echo "STUDYTRACK_MAC_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
       # CSC_IDENTITY_AUTO_DISCOVERY=false: never pick up a stray certificate
@@ -169,13 +198,14 @@ jobs:
       - name: Build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          STUDYTRACK_MAC_IDENTITY: StudyTrack Self-Signed
+          # SHA-1 of the "StudyTrack Self-Signed" certificate.
+          STUDYTRACK_MAC_IDENTITY: 403B1FAD4F18790E4D7F0A9068E0B6A332700F6A
         run: npm run build:mac
 
       - name: Verify the build
         run: |
           set -e
-          v=${GITHUB_REF_NAME#v}
+          v=${RELEASE_TAG#v}
           app=dist/mac-arm64/StudyTrack.app
           npx --yes @electron/asar@3.2.13 list "$app/Contents/Resources/app.asar" | grep -q 'firebase-config.js' \
             || { echo "::error::app.asar has no firebase-config.js"; exit 1; }
@@ -200,7 +230,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          v=${GITHUB_REF_NAME#v}
-          gh release upload "$GITHUB_REF_NAME" "dist/StudyTrack-$v-arm64.dmg" \
+          v=${RELEASE_TAG#v}
+          gh release upload "$RELEASE_TAG" "dist/StudyTrack-$v-arm64.dmg" \
             "dist/StudyTrack-$v-arm64-mac.zip" "dist/StudyTrack-$v-arm64-mac.zip.blockmap" --clobber
-          gh release upload "$GITHUB_REF_NAME" dist/latest-mac.yml --clobber
+          gh release upload "$RELEASE_TAG" dist/latest-mac.yml --clobber
