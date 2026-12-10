@@ -2581,6 +2581,12 @@ async function syncWithCloud(uid) {
     // Earned badges: union, earliest date wins — same rule as main.js's mergeEarnedBadges().
     const mergedBadges = { ...(fresh.earnedBadges || {}) }
     for (const [id, t] of Object.entries(cloud.earnedBadges || {})) if (!mergedBadges[id] || t < mergedBadges[id]) mergedBadges[id] = t
+    // Daily goal: last writer wins on its own stamp (see save-settings in
+    // main.js). Other settings stay per device. A device joining an account
+    // takes the account's goal, like its subjects.
+    const localGoal = { hours: fresh.settings?.goalHours || 3, updatedAt: fresh.settings?.goalUpdatedAt || 0 }
+    const cloudGoal = cloud.goal && cloud.goal.hours >= 1 && cloud.goal.hours <= 12 ? cloud.goal : null
+    const mergedGoal = cloudGoal && (join.firstJoin || (cloudGoal.updatedAt || 0) > localGoal.updatedAt) ? cloudGoal : localGoal
     const mergedDevices = mergeDevices(fresh.devices, cloud.devices, fresh.settings?.deviceId,
       { name: deviceDisplayName(fresh), lastSync: Date.now() })
 
@@ -2588,14 +2594,21 @@ async function syncWithCloud(uid) {
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
       taxonomy: mergedTaxonomy, earnedBadges: mergedBadges, devices: mergedDevices,
-      updatedAt: Date.now(),
+      goal: mergedGoal, updatedAt: Date.now(),
     })
 
     const stats = await window.api.applySyncedData({
       sites: mergedSites, sessions: mergedSessions,
       deletedSites: mergedDeletedSites, deletedSessions: mergedDeletedSessions,
       taxonomy: mergedTaxonomy, earnedBadges: mergedBadges, devices: mergedDevices,
+      // On first join the cloud goal must win even against a newer local stamp.
+      goal: mergedGoal === localGoal ? null : { ...mergedGoal, updatedAt: Math.max(mergedGoal.updatedAt || 0, localGoal.updatedAt + 1) },
     })
+    if (mergedGoal !== localGoal) {
+      goalH = mergedGoal.hours
+      settings.goalHours = goalH
+      document.getElementById('goalVal').textContent = goalH + 'h'
+    }
     appData.taxonomy = mergedTaxonomy
     appData.earnedBadges = mergedBadges
     appData.devices = mergedDevices

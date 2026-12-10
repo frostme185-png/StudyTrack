@@ -62,6 +62,14 @@ if (!appData.earnedBadges || typeof appData.earnedBadges !== 'object') appData.e
 // rewrites the whole cloud document without this field, and the cache is
 // what lets the next sync from here put the other entries back.
 if (!appData.devices || typeof appData.devices !== 'object') appData.devices = {}
+// The daily goal is the one setting that syncs (see syncWithCloud()): last
+// writer wins on goalUpdatedAt, stamped by save-settings. A goal set before
+// this existed has no stamp; one that isn't the default 3h was clearly chosen,
+// so it gets the weakest real stamp and wins over another device's untouched
+// default instead of tying with it.
+if (appData.settings.goalUpdatedAt == null) {
+  appData.settings.goalUpdatedAt = (appData.settings.goalHours || 3) !== 3 ? 1 : 0
+}
 
 // Union of two earned-badge maps, keeping the earliest date for each badge,
 // so a badge earned on any device stays earned on all of them.
@@ -231,6 +239,9 @@ function createStickyWindow() {
         frame: false, transparent: true, alwaysOnTop: true,
         resizable: false, skipTaskbar: true, hasShadow: true, webPreferences,
       })
+  // macOS lists every window in the Dock icon's menu; the widget showed there
+  // as a second "studytrack" beside the dashboard.
+  if (process.platform === 'darwin') stickyWin.excludedFromShownWindowsMenu = true
   stickyWin.loadFile(path.join(__dirname, '../renderer/sticky.html'))
   stickyWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
   stickyWin.on('closed', () => { stickyWin = null; rebuildTrayMenu() })
@@ -1108,6 +1119,8 @@ ipcMain.handle('get-data', () => ({
 ipcMain.handle('save-settings', (_, s) => {
   const stickyWasEnabled = appData.settings.showSticky
   const onTopChanged = !!s.stickyOnTop !== !!appData.settings.stickyOnTop
+  // The stamp is owned here, not by the renderer, whose copy can be stale.
+  s.goalUpdatedAt = s.goalHours !== appData.settings.goalHours ? Date.now() : appData.settings.goalUpdatedAt
   appData.settings = s; saveData(appData); rebuildTrayMenu()
   if (!!s.showSticky !== !!stickyWasEnabled) setStickyEnabled(!!s.showSticky)
   else if (onTopChanged && process.platform === 'darwin' && stickyWin) { setStickyEnabled(false); setStickyEnabled(true) }
@@ -1209,8 +1222,14 @@ ipcMain.handle('record-badges', (_, ids) => {
   return appData.earnedBadges
 })
 
-ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy, earnedBadges, devices }) => {
+ipcMain.handle('apply-synced-data', (_, { sites, sessions, deletedSites, deletedSessions, taxonomy, earnedBadges, devices, goal }) => {
   if (devices && typeof devices === 'object') appData.devices = devices
+  if (goal && goal.hours >= 1 && goal.hours <= 12 && (Number(goal.updatedAt) || 0) > (appData.settings.goalUpdatedAt || 0)) {
+    appData.settings.goalHours = goal.hours
+    appData.settings.goalUpdatedAt = Number(goal.updatedAt)
+    send(mainWin, 'settings-updated', appData.settings)
+    send(stickyWin, 'settings-updated', appData.settings)
+  }
   if (earnedBadges) appData.earnedBadges = mergeEarnedBadges(appData.earnedBadges, earnedBadges)
   if (taxonomy && (Number(taxonomy.updatedAt) || 0) > appData.taxonomy.updatedAt) appData.taxonomy = normalizeTaxonomy(taxonomy)
   if (Array.isArray(deletedSites)) appData.deletedSites = deletedSites
