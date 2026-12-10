@@ -1,6 +1,6 @@
 {
   "name": "studytrack",
-  "version": "1.5.11",
+  "version": "1.5.12",
   "description": "Windows study tracker: auto-tracks apps and websites, groups time into subjects, with insights, streaks and multi-device sync",
   "main": "src/main/main.js",
   "scripts": {
