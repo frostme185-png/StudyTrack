@@ -285,9 +285,10 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 
 ## Status (2026-12-10)
 
-- Latest release: **v1.5.8**, the first Mac release signed with the "StudyTrack Self-Signed" certificate and published with `latest-mac.yml` + zip, so Macs auto-update from here on (see "Build / release"). The owner's MacBook (device name "MacBook Air") runs it, installed by hand as the last manual install; its Accessibility grant was given again for it.
-  - v1.5.9 (no code changes) was the first real Mac update through GitHub: downloaded on launch, installed on quit, signature and Accessibility grant kept. Its "update ready" notification never appeared, which is how the Electron notification problem was found (see `notifyMac()`).
-  - Its Mac job first failed twice for lack of a macOS runner and then on signing ("no identity found" on the runner). The workflow fix landed on main after the tag, and the Mac files were built with `gh workflow run release.yml -f tag=v1.5.8`.
+- Latest release: **v1.5.10**. On the Mac, notifications go through `notifyMac()` (osascript), and a downloaded update shows a "Restart to update" banner on the dashboard and an item in the menu-bar menu (see "Auto-update on macOS"). The owner's MacBook (device name "MacBook Air") got it by auto-update.
+  - Still unverified: the update banner, the menu item and the "update ready" notification. 1.5.10 was announced by 1.5.9, which has none of them, so they first show for the update after 1.5.10. Check them then.
+  - v1.5.8 was the first Mac release signed with the "StudyTrack Self-Signed" certificate and published with `latest-mac.yml` + zip, installed by hand on the MacBook as the last manual install. Its Mac job first failed twice for lack of a macOS runner and then on signing ("no identity found" on the runner); the workflow fix landed on main after the tag, and the Mac files were built with `gh workflow run release.yml -f tag=v1.5.8`.
+  - v1.5.9 (no code changes) was the first real Mac update through GitHub: downloaded on launch, installed on quit, signature and Accessibility grant kept. Its "update ready" notification never appeared, which is how the Electron notification problem was found (see `notifyMac()`). 1.5.9 → 1.5.10 went the same way, Accessibility grant kept again.
 - Earlier Mac-only releases, each installed by hand:
   - v1.5.5: the first-join sync rule (`joinView()`, see "Cloud sync"). A device's first sync with an account that already has data adopts the account's tracked list and subjects instead of pushing its sample sites up.
   - v1.5.6: the widget window fits its card on the Mac.
