@@ -4,7 +4,7 @@ Context for Claude Code when working in this repo. This is a personal-use deskto
 
 ## What this is
 
-StudyTrack — Electron desktop app (ships for Windows; a macOS port is planned, see "Developing on macOS") that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, subjects, floating widget, manual timer, and optional cloud sync across devices.
+StudyTrack — Electron desktop app (ships for Windows and, since v1.5.4, macOS on Apple Silicon; see "Developing on macOS") that auto-tracks time spent studying on websites and native apps (e.g. Claude desktop), with a dashboard, subjects, floating widget, manual timer, and optional cloud sync across devices.
 
 **Since 2026-12-08 the owner develops on a MacBook.** Windows machines only run installed copies and receive updates via electron-updater; releases are built by GitHub Actions (`.github/workflows/release.yml`), not on any local machine. On a fresh Mac clone, start with "Developing on macOS" below.
 
@@ -282,9 +282,15 @@ Notes that still apply to the build itself (and to a manual fallback build on Wi
 - Multiple `electron.exe` entries in Task Manager for one running app instance is normal (Chromium multi-process: main + GPU + renderer, etc).
 - If `start.bat` (which relaunches itself elevated) was used, leftover admin-elevated `electron.exe` processes can survive and can't be killed from a non-elevated shell — they can also race-write `data.json`. Kill via Task Manager or reboot if test data looks inconsistent.
 
-## Status (2026-12-09)
+## Status (2026-12-10)
 
-- Latest release: **v1.5.5** (Windows installer + `StudyTrack-1.5.5-arm64.dmg`). It adds the first-join sync rule (`joinView()`, see "Cloud sync"): a device's first sync with an account that already has data adopts the account's tracked list and subjects instead of pushing its sample sites up. Macs install the dmg by hand; Windows auto-updates.
+- Latest release: **v1.5.8**, the first Mac release signed with the "StudyTrack Self-Signed" certificate and published with `latest-mac.yml` + zip, so Macs auto-update from here on (see "Build / release"). The owner's MacBook (device name "MacBook Air") runs it, installed by hand as the last manual install; its Accessibility grant was given again for it.
+  - Still unverified: a real Mac update (1.5.8 → the next version) through GitHub, the update notification's click, and the Accessibility grant surviving the update. Check all three on the next release.
+  - Its Mac job first failed twice for lack of a macOS runner and then on signing ("no identity found" on the runner). The workflow fix landed on main after the tag, and the Mac files were built with `gh workflow run release.yml -f tag=v1.5.8`.
+- Earlier Mac-only releases, each installed by hand:
+  - v1.5.5: the first-join sync rule (`joinView()`, see "Cloud sync"). A device's first sync with an account that already has data adopts the account's tracked list and subjects instead of pushing its sample sites up.
+  - v1.5.6: the widget window fits its card on the Mac.
+  - v1.5.7: the widget is styled after the system's desktop widgets, with the "Keep widget above windows" setting.
 - v1.5.4 was the first release built by the release workflow and the first with a macOS dmg (`StudyTrack-1.5.4-arm64.dmg`) beside the Windows installer. It carries the whole macOS port, plus two changes that also reach Windows: site entries merge last-writer-wins on `updatedAt`, and editing an app entry keeps its `domain`. Tracking on Windows hadn't been re-tested on a Windows machine before it shipped, so check it there.
 - **v1.5.3 is a tag without a release.** Its run stopped at the secret check before building, because `FIREBASE_CONFIG_JS` had been set from content that wasn't the real config. A fresh Mac clone has no `firebase-config.js`, so `gh secret set … < src/renderer/firebase-config.js` there fails or sends the wrong thing. After setting the secret, confirm with `gh secret list` that its update time is new before tagging. The real file now also exists on the dev Mac (gitignored).
 - Development moved to the owner's MacBook; the Windows checkout at `D:\dev\StudyTrack-master\StudyTrack-master` is no longer where changes are made (pull there only to test tracking). macOS port: done and released in v1.5.4. Auto-track, the app picker, the Accessibility banner, tray and dock work unpackaged. All eight plan steps are done (see "Developing on macOS").
