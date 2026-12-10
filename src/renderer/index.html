@@ -107,6 +107,7 @@ body[data-titlebar="windows"] .wd-close:hover{background:#E81123;color:#fff}
 .content{flex:1;overflow:hidden}
 .ax-banner{display:none;align-items:center;gap:12px;padding:9px 22px;border-bottom:1px solid var(--border);background:color-mix(in srgb, #f59e0b 14%, var(--bg));color:var(--text);font-size:var(--fs-md);flex-shrink:0}
 .ax-banner.show{display:flex}
+.upd-banner{background:color-mix(in srgb, var(--accent) 14%, var(--bg))}
 .ax-banner span{flex:1}
 .view{display:none;height:100%;overflow-y:auto;padding:18px 22px 22px;max-width:820px;margin:0 auto}
 #view-dash{max-width:1180px}
@@ -388,6 +389,10 @@ body[data-dash-theme="glass"] .donut::after{background:color-mix(in srgb, var(--
 
 <!-- macOS only: without Accessibility there are no window titles, so website
      entries silently track nothing. -->
+<div class="ax-banner upd-banner" id="updBanner">
+  <span id="updBannerText"></span>
+  <button class="btn" onclick="window.api.installUpdate()">Restart to update</button>
+</div>
 <div class="ax-banner" id="axBanner">
   <span>StudyTrack needs the Accessibility permission to read window titles. Apps are still tracked; websites aren't until it's granted.</span>
   <button class="btn" onclick="window.api.requestAccessibility()">Open settings</button>
@@ -790,6 +795,14 @@ function setMethodLabel(method) {
     : method === 'osascript' ? '🐢 AppleScript fallback' : '🐢 PowerShell fallback'
 }
 
+// macOS only: main.js sends this once an update is downloaded (see
+// onUpdateReadyMac()); Windows asks with a dialog instead.
+function setUpdateReady(version) {
+  if (!version) return
+  document.getElementById('updBannerText').textContent = `StudyTrack ${version} is ready. It installs the next time StudyTrack quits, or restart now.`
+  document.getElementById('updBanner').classList.add('show')
+}
+
 function setAccessibility(trusted) {
   document.getElementById('axBanner').classList.toggle('show', trusted === false)
 }
@@ -820,6 +833,8 @@ async function init() {
   window.api.on('tracking-method', setMethodLabel)
   setAccessibility(appData.accessibility)
   window.api.on('accessibility', setAccessibility)
+  setUpdateReady(appData.updateReady)
+  window.api.on('update-ready', setUpdateReady)
 
   // ── Events from main process ──
   window.api.on('auto-track-update', payload => {

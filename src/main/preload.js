@@ -29,9 +29,10 @@ contextBridge.exposeInMainWorld('api', {
   setStickyExpanded: (expanded) => ipcRenderer.send('set-sticky-expanded', expanded),
   setStickyHeight: (h) => ipcRenderer.send('set-sticky-height', h),
   requestAccessibility: () => ipcRenderer.send('request-accessibility'),
+  installUpdate: () => ipcRenderer.send('install-update'),
 
   on:  (ch, fn) => {
-    const ok = ['active-window','auto-track-update','stats-updated','settings-updated','idle-state','tracking-method','trigger-sync','manual-update','accessibility']
+    const ok = ['active-window','auto-track-update','stats-updated','settings-updated','idle-state','tracking-method','trigger-sync','manual-update','accessibility','update-ready']
     if (ok.includes(ch)) ipcRenderer.on(ch, (_, d) => fn(d))
   },
 })

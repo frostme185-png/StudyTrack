@@ -253,6 +253,7 @@ function rebuildTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open StudyTrack', click: () => { if (mainWin) mainWin.show(); else createMainWindow() } },
     { label: stickyWin ? 'Hide widget' : 'Show widget', click: () => setStickyEnabled(!stickyWin) },
+    ...(updateReadyVersion ? [{ label: `Restart to update (${updateReadyVersion})`, click: () => autoUpdater.quitAndInstall() }] : []),
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() }
   ]))
@@ -678,13 +679,14 @@ function tickManual(systemIdleSecs) {
     const due = Math.floor(manualTimer.accumSecs / MANUAL_REMIND_EVERY)
     if (due > 0 && due !== manualTimer.notifiedAt) {
       manualTimer.notifiedAt = due
-      const n = new Notification({
-        title: 'StudyTrack — manual timer still running',
-        body: `"${manualTimer.label}" has been timing for ${Math.floor(manualTimer.accumSecs / 3600)}h. Stop it if you're done.`,
-        icon: ICON_PATH,
-      })
-      n.on('click', () => { if (mainWin) { mainWin.show(); mainWin.focus() } else createMainWindow() })
-      n.show()
+      const title = 'StudyTrack — manual timer still running'
+      const body = `"${manualTimer.label}" has been timing for ${Math.floor(manualTimer.accumSecs / 3600)}h. Stop it if you're done.`
+      if (process.platform === 'darwin') notifyMac(title, body)
+      else {
+        const n = new Notification({ title, body, icon: ICON_PATH })
+        n.on('click', () => { if (mainWin) { mainWin.show(); mainWin.focus() } else createMainWindow() })
+        n.show()
+      }
     }
   }
 
@@ -911,8 +913,8 @@ function initAutoUpdater() {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = process.platform === 'darwin'
 
-  autoUpdater.on('update-downloaded', () => {
-    if (process.platform === 'darwin') return notifyUpdateReadyMac()
+  autoUpdater.on('update-downloaded', info => {
+    if (process.platform === 'darwin') return onUpdateReadyMac(info)
     dialog.showMessageBox({
       type: 'info',
       title: 'StudyTrack',
@@ -929,19 +931,28 @@ function initAutoUpdater() {
   autoUpdater.checkForUpdates().catch(() => {})   // silent — no internet / no releases yet is fine
 }
 
-// macOS: a notification, not the Windows dialog. In the packaged Mac app that
-// dialog resolved at once with "Restart now" before anyone clicked, so an
-// update restarted the app on its own. The update also installs whenever the
-// app next quits (autoInstallOnAppQuit), so ignoring this loses nothing.
-let updateNotification = null   // kept referenced so the click handler survives GC
-function notifyUpdateReadyMac() {
-  if (!Notification.isSupported()) return
-  updateNotification = new Notification({
-    title: 'StudyTrack update ready',
-    body: 'Click to restart and install it now. Otherwise it installs the next time StudyTrack quits.',
-  })
-  updateNotification.on('click', () => autoUpdater.quitAndInstall())
-  updateNotification.show()
+// macOS: not the Windows dialog. In the packaged Mac app that dialog resolved
+// at once with "Restart now" before anyone clicked, so an update restarted the
+// app on its own. A notification can't offer the restart either (notifyMac()
+// can't call back), so the dashboard banner and the tray menu do. The update
+// also installs whenever the app next quits (autoInstallOnAppQuit).
+let updateReadyVersion = null
+function onUpdateReadyMac(info) {
+  updateReadyVersion = info?.version || 'A new version'
+  rebuildTrayMenu()
+  send(mainWin, 'update-ready', updateReadyVersion)
+  notifyMac('StudyTrack — update ready',
+    `${updateReadyVersion} installs the next time StudyTrack quits. To install it now, choose Restart to update in the dashboard or the menu bar icon.`)
+}
+ipcMain.on('install-update', () => { if (updateReadyVersion) autoUpdater.quitAndInstall() })
+
+// macOS: Electron 31 posts notifications through NSUserNotificationCenter,
+// which shows nothing on macOS 27 (the 'show' event still fires, so nothing
+// looked wrong). AppleScript's display notification does show. It can't call
+// back into the app, so a click on it does nothing for StudyTrack; text and
+// title travel as arguments, never inside the script.
+function notifyMac(title, body) {
+  execFile('osascript', ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', title, body], { timeout: 5000 }, () => {})
 }
 
 // ── Daily reminder ────────────────────────────────────────────
@@ -959,13 +970,12 @@ function checkDailyReminder() {
   const goalSecs   = (appData.settings.goalHours || 3) * 3600
   if (totalSecs >= goalSecs) return        // goal already met
   lastReminderDate = today
-  if (!Notification.isSupported()) return
   const remainingMin = Math.max(1, Math.round((goalSecs - totalSecs) / 60))
-  const n = new Notification({
-    title: 'StudyTrack — goal not reached today',
-    body: `About ${remainingMin} more minutes to reach today's ${appData.settings.goalHours || 3}h goal.`,
-    icon: ICON_PATH,
-  })
+  const title = 'StudyTrack — goal not reached today'
+  const body = `About ${remainingMin} more minutes to reach today's ${appData.settings.goalHours || 3}h goal.`
+  if (process.platform === 'darwin') return notifyMac(title, body)
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: ICON_PATH })
   n.on('click', () => { if (mainWin) { mainWin.show(); mainWin.focus() } else createMainWindow() })
   n.show()
 }
@@ -1091,6 +1101,7 @@ ipcMain.handle('get-data', () => ({
   accessibility: axTrusted,
   platform: process.platform,   // the Tracked apps page edits processMac on darwin
   isPackaged: app.isPackaged,
+  updateReady: updateReadyVersion,   // macOS: version waiting for a restart
   hostname: os.hostname(),   // default name for this device in the Account tab
 }))
 
@@ -1297,12 +1308,11 @@ function recoverManualSession() {
   if (!(pending.accumSecs >= 2)) { saveData(appData); return }
   addOrMergeSession(pending.domain, pending.accumSecs, true, hoursSpread(pending.accumSecs))
   saveData(appData)
-  if (appData.settings.notifications && Notification.isSupported()) {
-    new Notification({
-      title: 'StudyTrack — recovered a manual session',
-      body: `Saved ${Math.round(pending.accumSecs / 60)}m for "${pending.label}" from a timer that was still running.`,
-      icon: ICON_PATH,
-    }).show()
+  if (appData.settings.notifications) {
+    const title = 'StudyTrack — recovered a manual session'
+    const body = `Saved ${Math.round(pending.accumSecs / 60)}m for "${pending.label}" from a timer that was still running.`
+    if (process.platform === 'darwin') notifyMac(title, body)
+    else if (Notification.isSupported()) new Notification({ title, body, icon: ICON_PATH }).show()
   }
 }
 
